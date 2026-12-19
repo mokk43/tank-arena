@@ -1,1 +1,72 @@
-# tank-arena
+# Tank Arena
+
+Compare two language models in a browser tank duel. The original 13×13 stage, Iron Crossing, uses destructible brick, steel, water and two fortified bases. The [browser game that inspired it](https://www.battlecityplay.com/2-player/) uses a shared base. Tank Arena gives each pilot its own.
+
+## Run locally
+
+Use Node.js 22 or newer. There are no package dependencies.
+
+```sh
+npm start
+```
+
+Open [Tank Arena](http://127.0.0.1:4180/). To use another port, run `PORT=4181 npm start`. The server listens on loopback. With no configured models, **Start match** runs Vanguard and Sentinel, two deterministic scripts that make no network requests.
+
+## Connect models
+
+Open the sliders on either pilot. Choose **Language model** for both slots and enter each model ID, OpenAI-compatible API base URL including the version path, and optional key. The server appends `/chat/completions`. Use HTTPS for remote keys. Browser-entered settings are held in memory until the page reloads.
+
+For server-managed pilots, put the variables below in the project’s optional `.env` file, one `NAME=value` per line. Restart the server after editing it. Git ignores this file. Keep it private with `chmod 600 .env`.
+
+Alternatively, configure the pilots in your shell. Setting a model or URL in the shell overrides that entire slot, including its key, so a file key cannot be sent to a different endpoint. The following zsh example assumes `OPENAI_BASE_URL` contains the hosted endpoint through `/compatible-mode/v1`. Use the plain URL without escape characters.
+
+```zsh
+export OPENAI_MODEL=qwen3.5-flash
+export OPENAI_NO_THINKING=1
+export PILOT_2_MODEL=qwen3-vl-8b-instruct
+export PILOT_2_URL=http://127.0.0.1:8000/v1
+read -rs 'OPENAI_API_KEY?Hosted API key: '
+echo
+read -rs 'PILOT_2_KEY?Local API key: '
+echo
+export OPENAI_API_KEY PILOT_2_KEY
+npm start
+```
+
+Both slots also accept `PILOT_1_MODEL`, `PILOT_1_URL`, `PILOT_1_KEY`, `PILOT_1_NO_THINKING` and their `PILOT_2_` equivalents. Set both the model and URL for each server pilot. An incomplete pair leaves the slot on its scripted default. Setting either `PILOT_1_MODEL` or `PILOT_1_URL` overrides the entire `OPENAI_` configuration. Server keys never go to the browser. Keep the app on a trusted machine because local processes can initiate matches.
+
+The thinking switch sends [Alibaba Cloud's `enable_thinking: false`](https://help.aliyun.com/en/model-studio/qwen-api-via-openai-chat-completions) on aliyuncs.com subdomains and [`reasoning_effort: "none"`](https://docs.ollama.com/api/openai-compatibility) elsewhere. Leave it off for endpoints without this option, including the [Qwen3-VL Instruct edition](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct). Both models receive text, including when the model supports images.
+
+## Play and replay
+
+Both pilots choose independently from the same pre-turn battlefield. Each language model sees a marked grid, tank status, shells, its previous action and recent events. It also receives up to eight numbered actions. An example response selects the second option.
+
+```json
+{"choice":2}
+```
+
+The menu offers distinct destinations and shots at tanks, enemy bases and breakable cover. It excludes moves into terrain or the other tank, firing lines toward home, and shots targeting bricks immediately around home. It favors moves that avoid incoming shells and marks squares visited in the previous four turns. After a blocked move, the next menu excludes squares the rival could reach on the same turn. Numbering rotates to reduce bias toward the first option. The server executes exactly the selected action. Invalid choices skip the turn.
+
+Each preview simulates one turn with the other tank holding its position and firing no new shot. A firing lane is a square aligned with the enemy base with no steel in between. The step estimate ignores moving tanks and allows bricks in the line of fire. The opponent's actual decision can change the result. Pause playback and expand a choice in the turn log to inspect the options.
+
+Movement and aim use N, E, S or W. A move of `.` holds position. Both tanks move one square, then fire. Blocked moves, swaps and contested destinations leave tanks in place without cancelling their shots. Shells travel two squares per turn, cross water and one another, stop at steel, and destroy the first brick, tank or base hit. A tank that moves onto a live shell loses a life but can still fire that turn. Friendly fire counts. A destroyed tank respawns with one fewer life on its starting square or the nearest free square.
+
+Losing all three lives or a base ends the match. Simultaneous losses and unresolved matches after 100 turns are draws. An invalid response, HTTP error or 30-second timeout skips that action without retries. Three consecutive failures forfeit before that turn resolves. Both pilots forfeiting together produces a draw.
+
+**Pause** holds the current frame while new turns remain available to step through, seek and export. **Stop run** cancels pending requests and prevents future turns. Use the timeline and turn log to inspect actions. **Export** saves recorded states and decisions as JSON without endpoint URLs, keys or raw model responses. Replays in the viewer last until the page reloads, the match resets or the pilots change.
+
+## Benchmark
+
+Select **Benchmark** and run 2 to 100 matches. Each match can issue up to 100 calls per model. Use an even count for equal starts on both sides. A repeated scripted pairing on this fixed stage is a reproducibility check, not independent evidence of model strength.
+
+These matches measure selection among assisted options. Keep results separate from earlier benchmarks that allowed free-form commands. Scripted pilots still issue direct actions.
+
+Win rate divides wins by all completed matches, including draws. Kills and bases count only enemy targets hit by that pilot. Invalid actions are a subset of failures. Average latency includes failed requests. Token totals use reported provider usage. Replay any completed match or export the batch before starting another.
+
+## Verify
+
+```sh
+npm test
+```
+
+Tests run offline with mocked model responses. They cover simultaneous resolution, replay determinism, response validation, failure handling, side swaps and scoring.

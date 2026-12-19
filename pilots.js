@@ -1,0 +1,118 @@
+import { choicesFor } from './choices.js';
+import { advance, open } from './engine.js';
+import { DIRECTIONS, FAILURE_LIMIT, SIDE_NAMES, TIMEOUT_SECONDS, TURN_LIMIT } from './rules.js';
+import { scriptedAction } from './scripted-pilots.js';
+
+const rules = `Defend your base. You lose the match if your base is destroyed, even by your own shot, or you lose all three lives. Destroy the enemy base or take all three enemy lives to win. Simultaneous defeat or no winner after ${TURN_LIMIT} turns is a draw.
+Read the 13x13 grid as (x,y) from (0,0) at top left. East increases x, south increases y. Terrain: . floor, # destructible brick, X steel, ~ water.
+Y your tank, H your base, T enemy tank, B enemy base. * marks one or more shells on floor, + on water. See the shell list for directions and owners.
+Both pilots choose independently, move one tile or stay (.), then optionally fire. If both move to one tile, neither moves but both still fire. A tank moving onto a shell still fires. Shells travel two tiles per turn, pass through water and each other, and stop at steel or the first brick, tank or base they destroy. A lost tank respawns next turn at its starting square or the nearest free square if lives remain.
+Choose ONE numbered option. Previews assume the enemy stays and does not fire. Shots beyond range 2 take multiple turns. A base lane lines up a shot at the enemy base, possibly through breakable bricks. Advance to a lane, break cover and keep firing at the base, or intercept the enemy tank. Avoid returning to recent tiles without a reason. If blocked, try a different route.
+Invalid responses, request errors and ${TIMEOUT_SECONDS}-second timeouts skip your action. ${FAILURE_LIMIT} consecutive failures cause a forfeit before that turn resolves. Both pilots forfeiting together is a draw.
+Return only a JSON object with one field "choice" containing the integer number of your selected option for THIS turn.`;
+
+function battlefield({ grid, tanks, bases, shells }, side) {
+  const rows = grid.map((row) => [...row]);
+  for (const { x, y } of shells) rows[y][x] = grid[y][x] === '~' ? '+' : '*';
+  for (const [i, { x, y }] of tanks.entries()) rows[y][x] = side === i ? 'Y' : 'T';
+  for (const [i, { x, y }] of bases.entries()) rows[y][x] = side === i ? 'H' : 'B';
+  return rows.map((row, y) => `${String(y).padStart(3)}   ${row.join('  ')}`);
+}
+
+function observation(state, side, previousDecision, options) {
+  const { turn, tanks, bases, shells, events } = state;
+  const moves = tanks.map((tank) => [...DIRECTIONS.filter((dir) => open(state, advance(tank, dir))), '.']);
+  const status = (i) => {
+    const { x, y, dir, lives } = tanks[i];
+    return `tank (${x},${y}) facing ${dir}, ${lives} lives, base (${bases[i].x},${bases[i].y}), terrain permits moves [${moves[i].join(',')}] (${SIDE_NAMES[i]})`;
+  };
+  const shots = shells.map((s) => `(${s.x},${s.y}) ${s.dir} ${s.owner === side ? 'yours' : 'enemy'}`);
+  const history = [];
+  if (previousDecision) {
+    const { action, error } = previousDecision;
+    history.push(`Your last action: ${error ? 'skipped (' + error + ')' : JSON.stringify(action)}`);
+  }
+  if (events.length) history.push(`Last turn: ${events.join(', ')}`);
+  return [
+    `Turn ${turn + 1}/${TURN_LIMIT}`,
+    `You: ${status(side)}`,
+    `Enemy: ${status(1 - side)}`,
+    `Shells: ${shots.join(', ') || 'none'}`,
+    ...history,
+    ' y\\x  0  1  2  3  4  5  6  7  8  9 10 11 12',
+    ...battlefield(state, side),
+    'Options for this turn:',
+    ...options.map((text, i) => `${i + 1}. ${text}`),
+    'Reply with JSON only. Choose a number from 1 to ' + options.length + ' for "choice".',
+  ].join('\n');
+}
+
+function parseChoice(content, count) {
+  if (typeof content !== 'string') return null;
+  try {
+    const reply = JSON.parse(content);
+    if (
+      reply &&
+      Object.keys(reply).length === 1 &&
+      Number.isInteger(reply.choice) &&
+      reply.choice >= 1 &&
+      reply.choice <= count
+    )
+      return reply.choice;
+  } catch {
+    // An unparseable choice skips the turn like any other invalid response.
+  }
+  return null;
+}
+
+export async function decide(config, state, side, signal, previousDecision, trail = []) {
+  const started = performance.now();
+  const elapsed = () => Math.round(performance.now() - started);
+  if (config.script)
+    return { action: scriptedAction(config.script, state, side), error: null, ms: elapsed(), tokens: null };
+  const choices = choicesFor(state, side, trail);
+  const options = choices.map((c) => c.description);
+  const skip = { move: '.', aim: state.tanks[side].dir, fire: false };
+  const finish = (error, tokens = null, choice = null) => ({
+    action: choice ? choices[choice - 1].action : skip,
+    error,
+    ms: elapsed(),
+    tokens,
+    choice,
+    options,
+  });
+  const timeout = AbortSignal.timeout(TIMEOUT_SECONDS * 1000);
+  try {
+    const aliyun = new URL(config.baseURL).hostname.endsWith('.aliyuncs.com');
+    const headers = { 'Content-Type': 'application/json' };
+    if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+    const response = await fetch(`${config.baseURL.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers,
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body: JSON.stringify({
+        model: config.model,
+        reasoning_effort: config.noThinking === true && !aliyun ? 'none' : undefined,
+        enable_thinking: config.noThinking === true && aliyun ? false : undefined,
+        messages: [
+          { role: 'system', content: rules },
+          { role: 'user', content: observation(state, side, previousDecision, options) },
+        ],
+      }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return finish(`HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    const usage = data?.usage?.total_tokens;
+    const tokens = Number.isSafeInteger(usage) && usage >= 0 ? usage : null;
+    const choice = parseChoice(data?.choices?.[0]?.message?.content, choices.length);
+    return finish(choice ? null : 'Invalid action', tokens, choice);
+  } catch (error) {
+    if (signal?.aborted) return finish('Cancelled');
+    if (timeout.aborted) return finish('Timed out');
+    return finish(error instanceof SyntaxError ? 'Invalid response' : 'Request failed');
+  }
+}

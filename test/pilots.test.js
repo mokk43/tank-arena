@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initialState, step } from '../engine.js';
+import { choicesFor } from '../choices.js';
+import { decide } from '../pilots.js';
+import { SCRIPTED_PILOTS, TURN_LIMIT } from '../rules.js';
+
+const config = { model: 'test-model', baseURL: 'https://fake.test/v1/', apiKey: 'test-token' };
+const selection = JSON.stringify({ choice: 2 });
+const skip = { move: '.', aim: 'N', fire: false };
+const completion = (content) =>
+  Response.json({
+    choices: [{ message: { content } }],
+    usage: { total_tokens: 321 },
+  });
+
+test('sends full observation from the assigned side and returns action with usage', async (t) => {
+  const state = initialState();
+  state.shells.push(
+    { x: 5, y: 4, dir: 'W', owner: 0 },
+    { x: 1, y: 3, dir: 'N', owner: 0 },
+    { x: 1, y: 3, dir: 'S', owner: 1 },
+  );
+  const snapshot = structuredClone(state);
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion(selection));
+  const result = await decide(config, state, 1);
+  assert.equal(result.error, null);
+  assert.equal(result.choice, 2);
+  assert.deepEqual(result.action, choicesFor(state, 1)[1].action);
+  assert.equal(result.tokens, 321);
+  assert.ok(result.ms >= 0);
+  const [url, options] = mock.mock.calls[0].arguments;
+  assert.equal(url, 'https://fake.test/v1/chat/completions');
+  assert.equal(options.method, 'POST');
+  assert.equal(options.headers.Authorization, 'Bearer test-token');
+  assert.equal(options.redirect, 'error');
+  const { model, messages } = JSON.parse(options.body);
+  assert.equal(model, config.model);
+  const rules = messages[0].content;
+  assert.match(rules, /Defend your base.*lose the match.*own shot/);
+  assert.match(
+    rules,
+    /Invalid responses.*skip your action.*3 consecutive failures.*before that turn resolves/,
+  );
+  assert.match(rules, /Both pilots forfeiting together is a draw/);
+  assert.match(rules, /pass through water and each other/);
+  assert.match(rules, /starting square or the nearest free square/);
+  const prompt = messages[1].content;
+  assert.match(prompt, /You: tank \(8,1\) facing S, 3 lives, base \(6,0\)/);
+  assert.match(prompt, /Enemy: tank \(4,11\)/);
+  assert.ok(prompt.includes('terrain permits moves [N,E,S,.]'));
+  assert.ok(prompt.includes('Shells: (5,4) W enemy, (1,3) N enemy, (1,3) S yours'));
+  assert.doesNotMatch(prompt, /Your last action/);
+  assert.match(prompt, /Options for this turn:/);
+  result.options.forEach((option, i) => assert.ok(prompt.includes(i + 1 + '. ' + option)));
+  const grid = (prompt) =>
+    prompt
+      .split('\nOptions for this turn:')[0]
+      .split('\n')
+      .slice(-13)
+      .map((row) => row.trim().split(/\s+/).slice(1).join(''));
+  const orange = grid(prompt);
+  assert.equal(orange[0], '.....#H#.....');
+  assert.equal(orange[1], '.##..###Y.##.');
+  assert.equal(orange[3], '.+~.X..##....');
+  assert.equal(orange[4], '.~~..*#...XX.');
+  assert.equal(orange[11], '.##.T###..##.');
+  assert.equal(orange[12], '.....#B#.....');
+
+  await decide(config, state, 0);
+  const blue = grid(JSON.parse(mock.mock.calls[1].arguments[1].body).messages[1].content);
+  assert.equal(blue[0][6], 'B');
+  assert.equal(blue[1][8], 'T');
+  assert.equal(blue[11][4], 'Y');
+  assert.equal(blue[12][6], 'H');
+  assert.deepEqual(state, snapshot);
+});
+
+test('a pilot sees its prior action, blocked movement and skipped decisions', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion(selection));
+  const previous = { move: 'E', aim: 'N', fire: false };
+  const state = step(initialState(), [previous, skip]);
+  await decide(config, state, 0, undefined, { action: previous });
+  const prompt = () => JSON.parse(mock.mock.calls.at(-1).arguments[1].body).messages[1].content;
+  assert.ok(prompt().includes('Your last action: ' + JSON.stringify(previous)));
+  assert.match(prompt(), /Last turn: Blue move blocked/);
+  await decide(config, state, 1, undefined, { action: skip, error: 'Invalid action' });
+  assert.ok(prompt().includes('Your last action: skipped (Invalid action)'));
+  assert.ok(!prompt().includes(JSON.stringify(previous)));
+});
+
+test('invalid model output skips the turn, retaining reported token usage', async (t) => {
+  const replies = [
+    'I move west',
+    'null',
+    '{}',
+    undefined,
+    ...[0, -1, 1.5, 9, '2', [], null, true].map((choice) => JSON.stringify({ choice })),
+    '{"choice":1,"extra":true}',
+    '{"move":"N","aim":"N","fire":true}',
+  ];
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion(replies.shift()));
+  const count = replies.length;
+  for (let i = 0; i < count; i++) {
+    const result = await decide(config, initialState(), 0);
+    assert.deepEqual(result.action, skip);
+    assert.equal(result.error, 'Invalid action');
+    assert.equal(result.tokens, 321);
+  }
+  assert.equal(mock.mock.callCount(), count);
+});
+
+test('requests reasoning_effort none only when explicitly enabled', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion(selection));
+  for (const noThinking of [undefined, false, true]) {
+    await decide({ ...config, noThinking }, initialState(), 0);
+    const { body } = mock.mock.calls.at(-1).arguments[1];
+    assert.equal(JSON.parse(body).reasoning_effort, noThinking ? 'none' : undefined);
+    await decide(
+      { ...config, baseURL: 'https://example.maas.aliyuncs.com/v1', noThinking },
+      initialState(),
+      0,
+    );
+    const payload = JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+    assert.equal(payload.enable_thinking, noThinking ? false : undefined);
+    assert.equal(payload.reasoning_effort, undefined);
+  }
+});
+
+test('unauthenticated endpoint can omit usage', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { content: selection } }] }),
+  );
+  const result = await decide({ ...config, apiKey: '' }, initialState(), 0);
+  assert.equal(mock.mock.calls[0].arguments[1].headers.Authorization, undefined);
+  assert.deepEqual(result.action, choicesFor(initialState(), 0)[1].action);
+  assert.equal(result.tokens, null);
+});
+
+test('provider failures skip without retrying or leaking response text', async (t) => {
+  const mock = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('sensitive provider data', { status: 429 }),
+  );
+  const result = await decide(config, initialState(), 0);
+  assert.equal(mock.mock.callCount(), 1);
+  assert.equal(result.error, 'HTTP 429');
+  assert.deepEqual(result.action, skip);
+  assert.equal(result.tokens, null);
+});
+
+test('deadline and caller cancellation both interrupt the provider request', async (t) => {
+  const timer = t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort());
+  t.mock.method(globalThis, 'fetch', async (_, options) => options.signal.throwIfAborted());
+  const result = await decide(config, initialState(), 0);
+  assert.equal(timer.mock.calls[0].arguments[0], 30_000);
+  assert.equal(result.error, 'Timed out');
+  assert.deepEqual(result.action, skip);
+  timer.mock.restore();
+  const cancelled = await decide(config, initialState(), 0, AbortSignal.abort());
+  assert.equal(cancelled.error, 'Cancelled');
+});
+
+test('scripted duel works offline with both side assignments', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected request'));
+  const ids = SCRIPTED_PILOTS.map((pilot) => pilot.id);
+  for (const pilots of [ids, ids.toReversed()]) {
+    let state = initialState();
+    while (!state.result && state.turn < TURN_LIMIT) {
+      const decisions = await Promise.all(pilots.map((script, i) => decide({ script }, state, i)));
+      state = step(
+        state,
+        decisions.map((d) => d.action),
+      );
+    }
+    assert.ok(state.kills.some(Boolean));
+    assert.notEqual(state.result.winner, null);
+  }
+  assert.equal(mock.mock.callCount(), 0);
+});
