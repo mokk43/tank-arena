@@ -33,9 +33,11 @@
           <div class="frame">
             <div class="top scale"></div>
             <div class="left scale"></div>
-            <canvas id="board" width="312" height="312" aria-label="13 by 13 battlefield"></canvas>
+            <canvas id="board"></canvas>
+            <canvas id="tiles" hidden tabindex="0" aria-label="Edit terrain with arrow keys and Space" aria-describedby="tileInfo"></canvas>
             <div class="bolts"></div>
           </div>
+          <div id="tileInfo" role="status" hidden></div>
           <div class="legend">
             <span><b class="brick"></b>Brick</span><span><b class="steel"></b>Steel</span
             ><span><b class="water"></b>Water</span><span><i data-icon="flag"></i>Base</span>
@@ -43,7 +45,10 @@
         </section>
         <section class="console">
           <div class="row">
-            <div class="eyebrow">Stage 01</div>
+            <div class="stage">
+              <span class="eyebrow" id="stageName">Stage 01</span>
+              <button id="editStage" class="quiet"><i data-icon="edit"></i>Edit stage</button>
+            </div>
             <div id="status" role="status">Ready</div>
           </div>
           <div class="row">
@@ -78,6 +83,36 @@
               <button class="quiet" id="download" hidden><i data-icon="download"></i>Export</button>
             </div>
             <div id="entries" tabindex="0"></div>
+          </div>
+        </section>
+        <section id="editor" aria-labelledby="editorTitle" hidden>
+          <div class="tools">
+            <div class="row">
+              <span class="eyebrow">Iron Crossing</span>
+              <button class="quiet" id="cancelEdit" aria-label="Cancel editing"><i data-icon="close"></i></button>
+            </div>
+            <h1 id="editorTitle">Stage editor</h1>
+            <p>Choose terrain, then click or drag to paint. Use floor to remove obstacles.</p>
+            <div class="palette" role="group" aria-label="Terrain">
+              <button data-tile="#" aria-pressed="true"><canvas></canvas>Brick</button>
+              <button data-tile="X" aria-pressed="false"><canvas></canvas>Steel</button>
+              <button data-tile="~" aria-pressed="false"><canvas></canvas>Water</button>
+              <button data-tile="." aria-pressed="false"><canvas></canvas>Floor</button>
+            </div>
+          </div>
+          <div class="editActions">
+            <label class="checkbox"><input id="mirror" type="checkbox" />Mirror edits with a 180° rotation</label>
+            <div class="history">
+              <button id="undo"><i data-icon="undo"></i>Undo</button>
+              <button id="redo"><i data-icon="redo"></i>Redo</button>
+              <button id="restore" class="quiet">Restore original</button>
+            </div>
+            <p id="stageWarning" role="status" hidden></p>
+            <p id="clearNotice" hidden>Saving clears the current replay and benchmark. Export them first to keep a copy.</p>
+            <div class="saveActions">
+              <button id="discard">Cancel</button>
+              <button class="primary" id="saveStage">Save stage</button>
+            </div>
           </div>
         </section>
       </div>

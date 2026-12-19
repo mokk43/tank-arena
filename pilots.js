@@ -1,10 +1,10 @@
 import { choicesFor } from './choices.js';
-import { advance, open } from './engine.js';
+import { BOARD_SIZE, advance, open } from './engine.js';
 import { DIRECTIONS, FAILURE_LIMIT, SIDE_NAMES, TIMEOUT_SECONDS, TURN_LIMIT } from './rules.js';
 import { scriptedAction } from './scripted-pilots.js';
 
 const rules = `Defend your base. You lose the match if your base is destroyed, even by your own shot, or you lose all three lives. Destroy the enemy base or take all three enemy lives to win. Simultaneous defeat or no winner after ${TURN_LIMIT} turns is a draw.
-Read the 13x13 grid as (x,y) from (0,0) at top left. East increases x, south increases y. Terrain: . floor, # destructible brick, X steel, ~ water.
+Read the ${BOARD_SIZE}x${BOARD_SIZE} grid as (x,y) from (0,0) at top left. East increases x, south increases y. Terrain: . floor, # destructible brick, X steel, ~ water.
 Y your tank, H your base, T enemy tank, B enemy base. * marks one or more shells on floor, + on water. See the shell list for directions and owners.
 Both pilots choose independently, move one tile or stay (.), then optionally fire. If both move to one tile, neither moves but both still fire. A tank moving onto a shell still fires. Shells travel two tiles per turn, pass through water and each other, and stop at steel or the first brick, tank or base they destroy. A lost tank respawns next turn at its starting square or the nearest free square if lives remain.
 Choose ONE numbered option. Previews assume the enemy stays and does not fire. Shots beyond range 2 take multiple turns. A base lane lines up a shot at the enemy base, possibly through breakable bricks. Advance to a lane, break cover and keep firing at the base, or intercept the enemy tank. Avoid returning to recent tiles without a reason. If blocked, try a different route.
@@ -39,7 +39,7 @@ function observation(state, side, previousDecision, options) {
     `Enemy: ${status(1 - side)}`,
     `Shells: ${shots.join(', ') || 'none'}`,
     ...history,
-    ' y\\x  0  1  2  3  4  5  6  7  8  9 10 11 12',
+    ' y\\x' + state.grid.map((_, x) => String(x).padStart(3)).join(''),
     ...battlefield(state, side),
     'Options for this turn:',
     ...options.map((text, i) => `${i + 1}. ${text}`),

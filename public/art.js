@@ -8,7 +8,7 @@ const colors = [
   ['#602d24', '#b34921', '#f6722d', '#ffad55', '#ffe99d'],
 ];
 const ink = '#10191c';
-const size = 24;
+export const TILE_SIZE = 24;
 
 function painter(canvas) {
   const ctx = canvas.getContext('2d');
@@ -133,7 +133,7 @@ function base(r, side, alive, tick) {
 }
 
 function terrain(r, grid, x, y, tick) {
-  let seed = (13 * y + x + 5) * 137;
+  let seed = (grid[y].length * y + x + 5) * 137;
   const rand = (n) => {
     seed = (seed * 16807) % 2147483647;
     return seed % n;
@@ -197,9 +197,14 @@ function terrain(r, grid, x, y, tick) {
   if (tile === '.' && 'X#'.includes(grid[y][x - 1])) r(0, 0, 2, 24, '#131c1d55');
 }
 
+export function swatch(canvas, tile) {
+  canvas.width = canvas.height = TILE_SIZE;
+  terrain(painter(canvas).rect, [tile], 0, 0, 0);
+}
+
 export function draw(canvas, state, tick = 0) {
   const { ctx, rect: r } = painter(canvas);
-  const at = ({ x, y }) => ctx.setTransform(1, 0, 0, 1, x * size, y * size);
+  const at = ({ x, y }) => ctx.setTransform(1, 0, 0, 1, x * TILE_SIZE, y * TILE_SIZE);
   state.grid.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) {
       at({ x, y });
@@ -231,6 +236,9 @@ export function draw(canvas, state, tick = 0) {
 }
 
 const paths = {
+  edit: 'M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4',
+  undo: 'M9 4 3 10l6 6M3 10h12a5 5 0 0 1 0 10h-3',
+  redo: 'M15 4l6 6-6 6m6-6H9a5 5 0 0 0 0 10h3',
   aim: 'M12 2v5m0 10v5M2 12h5m10 0h5 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
   chart: 'M4 20V10m7 10V4m7 16v-7M2 20h20',
   book: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',

@@ -1,8 +1,8 @@
-export async function* readEvents(pilots, count, signal) {
+export async function* readEvents(pilots, count, grid, signal) {
   const response = await fetch('/api/run', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pilots, count }),
+    body: JSON.stringify({ pilots, count, grid }),
     signal,
   });
   if (!response.ok) throw Error(await response.text());

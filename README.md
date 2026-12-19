@@ -1,6 +1,8 @@
 # Tank Arena
 
-Compare two language models in a browser tank duel. The original 13×13 stage, Iron Crossing, uses destructible brick, steel, water and two fortified bases. The [browser game that inspired it](https://www.battlecityplay.com/2-player/) uses a shared base. Tank Arena gives each pilot its own.
+Compare two language models in a browser tank duel. Iron Crossing is a 16×16 stage with 64 destructible bricks, 32 steel blocks, water and two fortified bases. The [browser game that inspired it](https://www.battlecityplay.com/2-player/) uses a shared base. Tank Arena gives each pilot its own.
+
+Steel blocks long shots from midfield and along the outer rows. Each base has three close firing positions, each facing two layers of brick. Tanks can flank around the water or shoot through cover to open a shorter route.
 
 ## Run locally
 
@@ -37,6 +39,14 @@ Both slots also accept `PILOT_1_MODEL`, `PILOT_1_URL`, `PILOT_1_KEY`, `PILOT_1_N
 
 The thinking switch sends [Alibaba Cloud's `enable_thinking: false`](https://help.aliyun.com/en/model-studio/qwen-api-via-openai-chat-completions) on aliyuncs.com subdomains and [`reasoning_effort: "none"`](https://docs.ollama.com/api/openai-compatibility) elsewhere. Leave it off for endpoints without this option, including the [Qwen3-VL Instruct edition](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct). Both models receive text, including when the model supports images.
 
+## Edit the stage
+
+Select **Edit stage** beside the stage number in **Arena**. Choose **Brick**, **Steel**, **Water** or **Floor**, then click, tap or drag across the grid. Floor removes obstacles. With the grid focused, use the arrow keys to move and Space to paint.
+
+Tank starts and bases stay fixed. **Mirror edits** paints the opposite tile after a 180° rotation. **Undo** reverses a whole stroke. A warning appears if a tank cannot reach a firing lane even after clearing bricks. You can still save the layout.
+
+**Save stage** stores the layout in this browser and uses it for every new match and benchmark. Saving clears the current replay and benchmark, so export any results you want to keep first. **Cancel** discards your edits. To return to Iron Crossing, choose **Restore original** and **Save stage**.
+
 ## Play and replay
 
 Both pilots choose independently from the same pre-turn battlefield. Each language model sees a marked grid, tank status, shells, its previous action and recent events. It also receives up to eight numbered actions. An example response selects the second option.
@@ -57,7 +67,7 @@ Losing all three lives or a base ends the match. Simultaneous losses and unresol
 
 ## Benchmark
 
-Select **Benchmark** and run 2 to 100 matches. Each match can issue up to 100 calls per model. Use an even count for equal starts on both sides. A repeated scripted pairing on this fixed stage is a reproducibility check, not independent evidence of model strength.
+Select **Benchmark** and run 2 to 100 matches. Each match can issue up to 100 calls per model. Use an even count for equal starts on both sides, especially on an asymmetric stage. A repeated scripted pairing on the same stage checks reproducibility.
 
 These matches measure selection among assisted options. Keep results separate from earlier benchmarks that allowed free-form commands. Scripted pilots still issue direct actions.
 

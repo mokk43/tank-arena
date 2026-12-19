@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialState, step, advance, open, same } from '../engine.js';
+import { BOARD_SIZE, initialState, step, advance, open, same } from '../engine.js';
 import { choicesFor } from '../choices.js';
 import { run } from '../matches.js';
 import { decide } from '../pilots.js';
@@ -11,6 +11,8 @@ const reply = (content) => Response.json({ choices: [{ message: { content } }] }
 
 test('the steel loop at (8,8) offers a way out and never repeats the blocked south move', async (t) => {
   const state = initialState();
+  state.grid.fill('.'.repeat(BOARD_SIZE));
+  state.grid[9] = '........X'.padEnd(BOARD_SIZE, '.');
   Object.assign(state.tanks[1], { x: 8, y: 8 });
   const blocked = { move: 'S', aim: 'S', fire: true };
   const stuck = step(state, [idle, blocked]);
@@ -37,8 +39,8 @@ test('the steel loop at (8,8) offers a way out and never repeats the blocked sou
 test('turn 68: no choice can move east and shoot south into the exposed home base', async (t) => {
   const state = initialState();
   state.turn = 67;
-  Object.assign(state.tanks[0], { x: 5, y: 10 });
-  state.grid[11] = '.##..#.#..##.';
+  state.grid.fill('.'.repeat(BOARD_SIZE));
+  Object.assign(state.tanks[0], { x: 7, y: 13 });
   const selfHit = { move: 'E', aim: 'S', fire: true };
   assert.equal(step(state, [selfHit, idle]).bases[0].destroyedBy, 0);
   let content = JSON.stringify(selfHit);
@@ -66,17 +68,17 @@ test('the same numbered options rotate with the side, and include moves with and
   );
   assert.ok(blue.some((c) => !c.action.fire));
   assert.ok(blue.some((c) => c.description.includes('brick breaks')));
-  assert.ok(blue.every((c) => !c.description.includes('brick (5,11)')));
+  assert.ok(blue.every((c) => !/brick \((7,14|8,13|6,15)\)/.test(c.description)));
   assert.ok(
-    choicesFor(state, 0, [{ x: 4, y: 10 }]).some((c) => c.description.includes('(4,10) · recent tile')),
+    choicesFor(state, 0, [{ x: 6, y: 13 }]).some((c) => c.description.includes('(6,13) · recent tile')),
   );
 });
 
 test('predictions respect incoming shells and a stationary target', () => {
   const state = initialState();
-  state.grid.fill('.'.repeat(13));
-  state.tanks[0] = { x: 6, y: 2, lives: 3, dir: 'N' };
-  state.shells = [{ x: 4, y: 2, dir: 'E', owner: 1 }];
+  state.grid.fill('.'.repeat(BOARD_SIZE));
+  state.tanks[0] = { x: 7, y: 2, lives: 3, dir: 'N' };
+  state.shells = [{ x: 5, y: 2, dir: 'E', owner: 1 }];
   const before = structuredClone(state);
   const options = choicesFor(state, 0);
   assert.ok(options.some((c) => c.description.includes('enemy base falls')));
@@ -90,9 +92,9 @@ test('predictions respect incoming shells and a stationary target', () => {
 
 test('a contested destination cannot redirect a shot into the home base', () => {
   const state = initialState();
-  state.grid.fill('.'.repeat(13));
-  Object.assign(state.tanks[0], { x: 6, y: 10 });
-  Object.assign(state.tanks[1], { x: 7, y: 11 });
+  state.grid.fill('.'.repeat(BOARD_SIZE));
+  Object.assign(state.tanks[0], { x: 8, y: 13 });
+  Object.assign(state.tanks[1], { x: 9, y: 14 });
   const contest = { move: 'N', aim: 'N', fire: false };
   assert.equal(step(state, [{ move: 'E', aim: 'S', fire: true }, contest]).bases[0].alive, false);
   for (const { action } of choicesFor(state, 0)) {
@@ -104,7 +106,7 @@ test('a contested destination cannot redirect a shot into the home base', () => 
 
 test('after a collision both pilots get alternatives that cannot contest the same tile again', () => {
   const state = initialState();
-  state.grid.fill('.'.repeat(13));
+  state.grid.fill('.'.repeat(BOARD_SIZE));
   Object.assign(state.tanks[0], { x: 6, y: 7 });
   Object.assign(state.tanks[1], { x: 7, y: 6 });
   const attack = [
@@ -126,21 +128,13 @@ test('after a collision both pilots get alternatives that cannot contest the sam
 });
 
 test('a recorded collision changes the very next model menu in a running match', async (t) => {
-  // First eight turns from the Flash/VL match. Both then tried (7,7) another 21 times.
-  const opening = [
-    ['NN', 'SS'],
-    ['NN', 'SS'],
-    ['NE', 'SW'],
-    ['NN', 'SS'],
-    ['ES', 'WN'],
-    ['.E', 'SS'],
-    ['EE', '.S'],
-    ['EN', 'SW'],
-  ];
+  // Both pilots try to enter (4,7) on the last move.
+  const paths = ['NENNNNWWWNN', 'SWSSSWWSWSW'];
+  const collisionTurn = paths[0].length;
   const choose = async (pilot, state, side, signal, previous, trail) => {
-    if (state.turn === opening.length) return decide(pilot, state, side, signal, previous, trail);
-    const [move, aim] = opening[state.turn][side];
-    return { action: { move, aim, fire: true }, ms: 1, error: null, tokens: null };
+    if (state.turn === collisionTurn) return decide(pilot, state, side, signal, previous, trail);
+    const move = paths[side][state.turn];
+    return { action: { move, aim: move, fire: false }, ms: 1, error: null, tokens: null };
   };
   t.mock.method(globalThis, 'fetch', async () => reply('{"choice":1}'));
   const turns = [];
@@ -150,15 +144,14 @@ test('a recorded collision changes the very next model menu in a running match',
     choose,
   )) {
     if (event.type === 'turn') turns.push(event);
-    if (turns.length === 9) break;
+    if (turns.length === collisionTurn + 1) break;
   }
-  assert.deepEqual(turns[7].state.events, ['Blue move blocked', 'Orange move blocked']);
-  for (const [side, decision] of turns[8].decisions.entries()) {
+  assert.deepEqual(turns[collisionTurn - 1].state.events, ['Blue move blocked', 'Orange move blocked']);
+  for (const [side, decision] of turns[collisionTurn].decisions.entries()) {
     assert.equal(decision.error, null);
     assert.ok(decision.options.length);
-    assert.ok(
-      decision.options.every((option) => !option.includes('Move ' + (side === 0 ? 'E' : 'S') + ' (7,7)')),
-    );
+    const blocked = paths[side].at(-1);
+    assert.ok(decision.options.every((option) => !option.startsWith(`Move ${blocked} (4,7)`)));
   }
-  assert.ok(!turns[8].state.events.some((e) => e.endsWith('move blocked')));
+  assert.ok(!turns[collisionTurn].state.events.some((e) => e.endsWith('move blocked')));
 });

@@ -37,6 +37,7 @@ test('sends full observation from the assigned side and returns action with usag
   const { model, messages } = JSON.parse(options.body);
   assert.equal(model, config.model);
   const rules = messages[0].content;
+  assert.match(rules, /16x16 grid/);
   assert.match(rules, /Defend your base.*lose the match.*own shot/);
   assert.match(
     rules,
@@ -46,34 +47,55 @@ test('sends full observation from the assigned side and returns action with usag
   assert.match(rules, /pass through water and each other/);
   assert.match(rules, /starting square or the nearest free square/);
   const prompt = messages[1].content;
-  assert.match(prompt, /You: tank \(8,1\) facing S, 3 lives, base \(6,0\)/);
-  assert.match(prompt, /Enemy: tank \(4,11\)/);
-  assert.ok(prompt.includes('terrain permits moves [N,E,S,.]'));
+  assert.match(prompt, /You: tank \(9,1\) facing S, 3 lives, base \(7,0\)/);
+  assert.match(prompt, /Enemy: tank \(6,14\) facing N, 3 lives, base \(8,15\)/);
+  assert.ok(prompt.includes('terrain permits moves [E,S,.]'));
   assert.ok(prompt.includes('Shells: (5,4) W enemy, (1,3) N enemy, (1,3) S yours'));
   assert.doesNotMatch(prompt, /Your last action/);
   assert.match(prompt, /Options for this turn:/);
   result.options.forEach((option, i) => assert.ok(prompt.includes(i + 1 + '. ' + option)));
-  const grid = (prompt) =>
-    prompt
-      .split('\nOptions for this turn:')[0]
-      .split('\n')
-      .slice(-13)
-      .map((row) => row.trim().split(/\s+/).slice(1).join(''));
+  function grid(prompt) {
+    const [header, ...rows] = prompt.split('\nOptions for this turn:')[0].split('\n').slice(-17);
+    assert.equal(header, ' y\\x  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15');
+    return rows.map((line, y) => {
+      const [label, ...cells] = line.trim().split(/\s+/);
+      assert.equal(label, String(y));
+      assert.equal(cells.length, 16);
+      return cells.join('');
+    });
+  }
   const orange = grid(prompt);
-  assert.equal(orange[0], '.....#H#.....');
-  assert.equal(orange[1], '.##..###Y.##.');
-  assert.equal(orange[3], '.+~.X..##....');
-  assert.equal(orange[4], '.~~..*#...XX.');
-  assert.equal(orange[11], '.##.T###..##.');
-  assert.equal(orange[12], '.....#B#.....');
+  const expected = state.grid.map((row) => [...row]);
+  expected[0][7] = 'H';
+  expected[1][9] = 'Y';
+  expected[3][1] = '+';
+  expected[4][5] = '*';
+  expected[14][6] = 'T';
+  expected[15][8] = 'B';
+  assert.deepEqual(orange, expected.map((row) => row.join('')));
 
   await decide(config, state, 0);
   const blue = grid(JSON.parse(mock.mock.calls[1].arguments[1].body).messages[1].content);
-  assert.equal(blue[0][6], 'B');
-  assert.equal(blue[1][8], 'T');
-  assert.equal(blue[11][4], 'Y');
-  assert.equal(blue[12][6], 'H');
+  assert.equal(blue[0][7], 'B');
+  assert.equal(blue[1][9], 'T');
+  assert.equal(blue[14][6], 'Y');
+  assert.equal(blue[15][8], 'H');
   assert.deepEqual(state, snapshot);
+});
+
+test('both model menus respect steel added in front of the starting tanks', async (t) => {
+  const { grid } = initialState();
+  grid[13] = grid[13].slice(0, 6) + 'X' + grid[13].slice(7);
+  grid[2] = grid[2].slice(0, 9) + 'X' + grid[2].slice(10);
+  const state = initialState(grid);
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion('{"choice":1}'));
+  for (const [side, blocked, allowed] of [[0, 'N', 'W'], [1, 'S', 'E']]) {
+    const decision = await decide(config, state, side);
+    const prompt = JSON.parse(mock.mock.calls[side].arguments[1].body).messages[1].content;
+    assert.ok(prompt.includes(`terrain permits moves [${allowed},.]`));
+    assert.ok(decision.options.some((text) => text.startsWith('Move ' + allowed)));
+    assert.ok(!decision.options.some((text) => text.startsWith('Move ' + blocked)));
+  }
 });
 
 test('a pilot sees its prior action, blocked movement and skipped decisions', async (t) => {

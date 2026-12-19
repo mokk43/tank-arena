@@ -1,10 +1,11 @@
-import { initialState, same, step } from './engine.js';
+import { initialState, same, step, validateGrid } from './engine.js';
 import { decide } from './pilots.js';
 import { FAILURE_LIMIT, MAX_BATCH_SIZE, SCRIPTED_PILOTS } from './rules.js';
 
-export function validate({ pilots, count }) {
+export function validate({ pilots, count, grid }) {
   if (!Number.isInteger(count) || count < 1 || count > MAX_BATCH_SIZE)
     throw Error(`Choose 1 to ${MAX_BATCH_SIZE} matches.`);
+  if (grid !== undefined) validateGrid(grid);
   if (!Array.isArray(pilots) || pilots.length !== 2) throw Error('Choose two pilots.');
   for (const pilot of pilots) {
     if (SCRIPTED_PILOTS.some(({ id }) => pilot.script === id)) continue;
@@ -38,14 +39,14 @@ function newStats() {
 }
 
 // The arena always indexes by side. Only the cumulative statistics index by pilot.
-export async function* run({ pilots, count }, signal, choose = decide) {
+export async function* run({ pilots, count, grid }, signal, choose = decide) {
   const stats = pilots.map(newStats);
   for (let match = 1; match <= count; match++) {
     const order = match % 2 ? [0, 1] : [1, 0];
     const streak = [0, 0];
     let previousDecisions = [];
     const trails = [[], []];
-    let state = initialState();
+    let state = initialState(grid);
     yield { type: 'start', match, order, state };
     while (!state.result) {
       signal.throwIfAborted();

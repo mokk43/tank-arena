@@ -1,5 +1,6 @@
-import { initialState } from '/engine.js';
-import { draw, portrait, icon } from './art.js';
+import { BOARD_SIZE, initialState } from '/engine.js';
+import { TILE_SIZE, draw, portrait, icon } from './art.js';
+import { editStage, isOriginal, loadGrid } from './editor.js';
 import { readEvents, download } from './runs.js';
 import { configurePilots, nameOf, initialPilots } from './settings.js';
 import { TURN_LIMIT, MAX_BATCH_SIZE, FAILURE_LIMIT, TIMEOUT_SECONDS, SIDE_NAMES } from '/rules.js';
@@ -15,8 +16,11 @@ for (const el of all('[data-turn-limit]')) el.textContent = TURN_LIMIT;
 $('#count').max = MAX_BATCH_SIZE;
 $('#failureLimit').textContent = FAILURE_LIMIT;
 $('#timeoutSeconds').textContent = TIMEOUT_SECONDS;
+const board = $('#board');
+board.width = board.height = BOARD_SIZE * TILE_SIZE;
+board.setAttribute('aria-label', `${BOARD_SIZE} by ${BOARD_SIZE} battlefield`);
 for (const scale of all('.scale')) {
-  for (let i = 0; i < 13; i++) scale.append(element('span', i));
+  for (let i = 0; i < BOARD_SIZE; i++) scale.append(element('span', i));
 }
 for (const holder of all('.pilots')) {
   for (let i = 0; i < 2; i++) {
@@ -27,7 +31,8 @@ for (const holder of all('.pilots')) {
 for (const i of all('[data-icon]')) i.outerHTML = icon(i.dataset.icon);
 
 let pilots = await initialPilots();
-const fresh = () => ({ order: [0, 1], frames: [{ state: initialState() }] });
+let grid = loadGrid();
+const fresh = () => ({ order: [0, 1], frames: [{ state: initialState(grid) }] });
 let match = fresh(),
   cursor = 0,
   playing = false,
@@ -147,7 +152,7 @@ function refreshTimeline() {
 
 function render() {
   const state = current();
-  draw($('#board'), state);
+  draw(board, state);
   renderPilots('#arena', match.order, state);
   $('#turn').textContent = pad(cursor);
   const last = match.frames.length - 1;
@@ -180,6 +185,7 @@ function render() {
   $('#runBatch .stop').hidden = !running('batch');
   $('#runBatch .primary').disabled = !!active;
   $('#count').disabled = !!active;
+  $('#editStage').disabled = !!active;
   renderLog();
   for (const button of all('.configure')) button.disabled = !!active;
 }
@@ -204,23 +210,51 @@ $('#batchTab').onclick = () => switchView(false);
 $('#rules').onclick = () => $('#instructions').showModal();
 for (const b of all('.close')) b.onclick = () => b.closest('dialog').close();
 
+function resetRuns() {
+  $('#results').hidden = true;
+  $('#error').hidden = true;
+  batch = [];
+  scores = [];
+  completed = 0;
+  match = fresh();
+  showFrame(0);
+  setupBenchmark();
+}
 function configure() {
   if (active) return;
   configurePilots(pilots, (selected) => {
     pilots = selected;
-    $('#results').hidden = true;
-    $('#error').hidden = true;
-    batch = [];
-    scores = [];
-    completed = 0;
-    match = fresh();
-    showFrame(0);
-    setupBenchmark();
+    resetRuns();
   });
 }
 for (const b of all('.configure')) b.onclick = configure;
 
+function toggleEditor(editing) {
+  $('#batchTab').disabled = editing;
+  board.hidden = $('.legend').hidden = $('.console').hidden = editing;
+  $('#tiles').hidden = $('#tileInfo').hidden = $('#editor').hidden = !editing;
+}
+$('#editStage').onclick = () => {
+  if (active) return;
+  showFrame(cursor);
+  toggleEditor(true);
+  editStage(grid, match.frames.length > 1 || completed > 0, (saved, persisted) => {
+    toggleEditor(false);
+    if (saved) {
+      grid = saved;
+      resetRuns();
+      if (!persisted) {
+        $('#error').textContent = 'Browser storage unavailable. Stage changes last until you reload.';
+        $('#error').hidden = false;
+      }
+    }
+    $('#editStage').focus({ preventScroll: true });
+  });
+};
+
 function setupBenchmark() {
+  $('#stageName').textContent = isOriginal(grid) ? 'Stage 01' : 'Custom';
+  $('#batch .eyebrow').textContent = isOriginal(grid) ? 'Iron Crossing' : 'Iron Crossing · Custom';
   renderPilots('#batch', [0, 1]);
   const calls = pilots.filter((p) => !p.script).length * TURN_LIMIT * Number($('#count').value);
   $('#cost').textContent = calls
@@ -329,7 +363,7 @@ async function start(count) {
     render();
   }
   try {
-    for await (const event of readEvents(pilots, count, controller.signal)) receive(event, single);
+    for await (const event of readEvents(pilots, count, grid, controller.signal)) receive(event, single);
   } catch (error) {
     if (!controller.signal.aborted) {
       $('#error').textContent = error.message;
@@ -367,6 +401,6 @@ showFrame(0);
 if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
   let tick = 0;
   setInterval(() => {
-    if (!document.hidden && !$('#arena').hidden) draw($('#board'), current(), ++tick);
+    if (!document.hidden && !$('#arena').hidden && !board.hidden) draw(board, current(), ++tick);
   }, 420);
 }

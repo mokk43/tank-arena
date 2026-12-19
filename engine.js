@@ -1,36 +1,43 @@
-import { SIDE_NAMES, TURN_LIMIT } from './rules.js';
+import { DIRECTIONS, SIDE_NAMES, TURN_LIMIT } from './rules.js';
 
 const stage = [
-  '.....#.#.....',
-  '.##..###..##.',
-  '....X.....##.',
-  '.~~.X..##....',
-  '.~~...#...XX.',
-  '...##...#....',
-  '.X....X....X.',
-  '....#...##...',
-  '.XX...#...~~.',
-  '....##..X.~~.',
-  '.##.....X....',
-  '.##..###..##.',
-  '.....#.#.....',
+  '...X.##.##.X....',
+  '.##...###...###.',
+  '.##.X..#..X.###.',
+  '.~~.X.#..#X.....',
+  '.~~...XX.#..XX..',
+  '.~~##....###XX.#',
+  '..#.#..#....~~..',
+  '.X#...XX#.X.~~..',
+  '..~~.X.#XX...#X.',
+  '..~~....#..#.#..',
+  '#.XX###....##~~.',
+  '..XX..#.XX...~~.',
+  '.....X#..#.X.~~.',
+  '.###.X..#..X.##.',
+  '.###...###...##.',
+  '....X.##.##.X...',
 ];
+
+export const BOARD_SIZE = stage.length;
 
 const starts = [
-  { x: 4, y: 11, dir: 'N' },
-  { x: 8, y: 1, dir: 'S' },
+  { x: 6, y: 14, dir: 'N' },
+  { x: 9, y: 1, dir: 'S' },
 ];
+const basePositions = [
+  { x: 8, y: 15 },
+  { x: 7, y: 0 },
+];
+const reserved = [...starts, ...basePositions];
 const offsets = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0], '.': [0, 0] };
 
-export function initialState() {
+export function initialState(grid = stage) {
   return {
     turn: 0,
-    grid: [...stage],
+    grid: [...grid],
     tanks: starts.map((start) => ({ ...start, lives: 3 })),
-    bases: [
-      { x: 6, y: 12, alive: true },
-      { x: 6, y: 0, alive: true },
-    ],
+    bases: basePositions.map((base) => ({ ...base, alive: true })),
     shells: [],
     kills: [0, 0],
     result: null,
@@ -56,6 +63,55 @@ export function advance({ x, y }, dir) {
 
 export function open(state, point) {
   return state.grid[point.y]?.[point.x] === '.' && !state.bases.some((base) => same(point, base));
+}
+
+export function isReserved(point) {
+  return reserved.some((position) => same(position, point));
+}
+
+// Count open steps to a firing lane. Breakable cover can be cleared from
+// that lane. Ignore moving tanks here so the route estimate stays local.
+export function laneDistance(state, from, target) {
+  const seen = new Set();
+  const queue = [{ point: from, steps: 0 }];
+  for (const { point, steps } of queue) {
+    const key = point.y * BOARD_SIZE + point.x;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const aim = directionTo(point, target);
+    if (aim) {
+      let p = advance(point, aim);
+      while (!same(p, target) && state.grid[p.y][p.x] !== 'X') p = advance(p, aim);
+      if (same(p, target)) return steps;
+    }
+    for (const dir of DIRECTIONS) {
+      const next = advance(point, dir);
+      if (open(state, next)) queue.push({ point: next, steps: steps + 1 });
+    }
+  }
+  return Infinity;
+}
+
+export function validateGrid(grid) {
+  if (!Array.isArray(grid) || grid.length !== BOARD_SIZE)
+    throw Error(`The battlefield needs ${BOARD_SIZE} rows.`);
+  for (const row of grid) {
+    if (typeof row !== 'string' || row.length !== BOARD_SIZE || /[^.#X~]/.test(row))
+      throw Error(`Each row needs ${BOARD_SIZE} floor, brick, steel or water tiles.`);
+  }
+  for (const { x, y } of reserved) {
+    if (grid[y][x] !== '.') throw Error(`Leave the tank or base tile at (${x},${y}) clear.`);
+  }
+}
+
+export function gridWarning(grid) {
+  // Bricks can be cleared. Tanks must go around water, but shells can cross it.
+  const cleared = initialState(grid.map((row) => row.replaceAll('#', '.')));
+  const blocked = SIDE_NAMES.filter(
+    (_, side) => laneDistance(cleared, cleared.tanks[side], cleared.bases[1 - side]) === Infinity,
+  );
+  if (blocked.length === 2) return 'Neither tank can reach a firing lane to the enemy base.';
+  return blocked.length ? `${blocked[0]} cannot reach a firing lane to the enemy base.` : '';
 }
 
 function move(state, actions) {
@@ -122,10 +178,10 @@ function respawn(state, i, occupied) {
   let closest;
   let distance = Infinity;
   // Scan in opposite directions to keep distance tie-breaks rotationally symmetric.
-  for (let cell = 0; cell < stage.length ** 2; cell++) {
-    const index = i ? cell : stage.length ** 2 - cell - 1;
-    const x = index % stage.length;
-    const y = Math.floor(index / stage.length);
+  for (let cell = 0; cell < BOARD_SIZE ** 2; cell++) {
+    const index = i ? cell : BOARD_SIZE ** 2 - cell - 1;
+    const x = index % BOARD_SIZE;
+    const y = Math.floor(index / BOARD_SIZE);
     const point = { x, y };
     const d = Math.abs(x - start.x) + Math.abs(y - start.y);
     if (d >= distance || !open(state, point) || occupied.some((o) => same(point, o))) continue;

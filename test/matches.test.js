@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { initialState } from '../engine.js';
 import { run, validate } from '../matches.js';
+import { scriptedAction } from '../scripted-pilots.js';
 
 const pair = {
   pilots: [
@@ -10,6 +12,42 @@ const pair = {
   count: 2,
 };
 const idle = { move: '.', aim: 'N', fire: false };
+
+test('run configuration rejects malformed grids before contacting pilots', () => {
+  const { grid } = initialState();
+  for (const invalid of [null, grid.join(''), grid.slice(1), [...grid, grid[0]]])
+    assert.throws(() => validate({ ...pair, grid: invalid }), /rows/);
+  for (const row of [null, grid[0].slice(1), grid[0] + '.', '?' + grid[0].slice(1)])
+    assert.throws(() => validate({ ...pair, grid: [row, ...grid.slice(1)] }), /tiles/);
+});
+
+test('custom cover is restored on side swaps and preserved in replay frames', async () => {
+  const { grid } = initialState();
+  grid[13] = '......#.........';
+  validate({ ...pair, grid });
+  const choose = async (_, state, side) => ({
+    action: side ? idle : { ...idle, fire: true },
+    error: state.turn ? 'Timed out' : null,
+    ms: 1,
+    tokens: null,
+  });
+  const events = await Array.fromAsync(run({ ...pair, grid }, new AbortController().signal, choose));
+  const starts = events.filter((event) => event.type === 'start');
+  assert.deepEqual(
+    starts.map((event) => event.order),
+    [
+      [0, 1],
+      [1, 0],
+    ],
+  );
+  for (const { match, state } of starts) {
+    assert.notEqual(state.grid, grid);
+    assert.deepEqual(state.grid, grid);
+    assert.equal(events.find((e) => e.match === match && e.type === 'turn').state.grid[13][6], '.');
+  }
+  assert.equal(grid[13][6], '#');
+  assert.equal(initialState().grid[13][6], '.');
+});
 
 test('two endpoints see the same pre-turn snapshot, failures and stats follow the pilot across sides', async (t) => {
   const calls = [];
@@ -60,11 +98,8 @@ test('two endpoints see the same pre-turn snapshot, failures and stats follow th
 });
 
 test('enemy kills and base destruction follow the pilot assigned to blue in each match', async () => {
-  // Orange parks in front of its base. Blue clears a path to (6,4) and fires north.
-  const choose = async (_, { turn }, side) => {
-    const action = side
-      ? { ...idle, move: 'SWW'[turn] ?? '.' }
-      : { move: 'NNNNNNNEE'[turn] ?? '.', aim: turn === 7 ? 'E' : 'N', fire: true };
+  const choose = async (_, state, side) => {
+    const action = side ? idle : scriptedAction('attack', state, side);
     return { action, error: null, ms: 1, tokens: null };
   };
   const events = await Array.fromAsync(run(pair, new AbortController().signal, choose));

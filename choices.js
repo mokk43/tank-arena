@@ -1,4 +1,4 @@
-import { advance, directionTo, open, same, step } from './engine.js';
+import { advance, directionTo, laneDistance, open, same, step } from './engine.js';
 import { DIRECTIONS } from './rules.js';
 
 const square = ({ x, y }) => `(${x},${y})`;
@@ -17,33 +17,10 @@ function shot(state, side, from, aim) {
     if (same(p, target)) return { point: p, type: 'enemy base' };
     if (same(p, enemy)) return { point: p, type: 'enemy tank' };
     if (tile === '#') {
-      if (Math.max(Math.abs(home.x - p.x), Math.abs(home.y - p.y)) <= 1) return null;
+      if (distance(home, p) <= 2) return null;
       return { point: p, type: 'brick' };
     }
   }
-}
-
-// Count open steps to a firing lane. Breakable cover can be cleared from
-// that lane. Ignore moving tanks here so the route estimate stays local.
-function laneDistance(state, from, target) {
-  const seen = new Set();
-  const queue = [{ point: from, steps: 0 }];
-  for (const { point, steps } of queue) {
-    const key = square(point);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const aim = directionTo(point, target);
-    if (aim) {
-      let p = advance(point, aim);
-      while (!same(p, target) && state.grid[p.y][p.x] !== 'X') p = advance(p, aim);
-      if (same(p, target)) return steps;
-    }
-    for (const dir of DIRECTIONS) {
-      const next = advance(point, dir);
-      if (open(state, next)) queue.push({ point: next, steps: steps + 1 });
-    }
-  }
-  return Infinity;
 }
 
 function shortlist(candidates, turn) {
