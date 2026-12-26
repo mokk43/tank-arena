@@ -3,11 +3,17 @@ import { BOARD_SIZE, advance, open } from './engine.js';
 import { DIRECTIONS, FAILURE_LIMIT, SIDE_NAMES, TIMEOUT_SECONDS, TURN_LIMIT } from './rules.js';
 import { scriptedAction } from './scripted-pilots.js';
 
-const rules = `Defend your base. You lose the match if your base is destroyed, even by your own shot, or you lose all three lives. Destroy the enemy base or take all three enemy lives to win. Simultaneous defeat or no winner after ${TURN_LIMIT} turns is a draw.
+const advice = {
+  default: 'Advance to a lane, break cover and keep firing at the base, or intercept the enemy tank.',
+  attack: 'Prioritize destroying the enemy base. Move to a base lane, shoot through brick cover and keep firing until the base falls. Only engage the enemy tank if it blocks your attack or threatens your survival.',
+  defense: 'Guard your home base throughout the match. Stay close, preserve its brick cover and intercept attackers. Prioritize safe shots at the enemy tank to take all three lives. Hold a good position when safe instead of advancing on the enemy base.',
+};
+
+const rules = (strategy) => `Defend your base. You lose the match if your base is destroyed, even by your own shot, or you lose all three lives. Destroy the enemy base or take all three enemy lives to win. Simultaneous defeat or no winner after ${TURN_LIMIT} turns is a draw.
 Read the ${BOARD_SIZE}x${BOARD_SIZE} grid as (x,y) from (0,0) at top left. East increases x, south increases y. Terrain: . floor, # destructible brick, X steel, ~ water.
 Y your tank, H your base, T enemy tank, B enemy base. * marks one or more shells on floor, + on water. See the shell list for directions and owners.
 Both pilots choose independently, move one tile or stay (.), then optionally fire. If both move to one tile, neither moves but both still fire. A tank moving onto a shell still fires. Shells travel two tiles per turn, pass through water and each other, and stop at steel or the first brick, tank or base they destroy. A lost tank respawns next turn at its starting square or the nearest free square if lives remain.
-Choose ONE numbered option. Previews assume the enemy stays and does not fire. Shots beyond range 2 take multiple turns. A base lane lines up a shot at the enemy base, possibly through breakable bricks. Advance to a lane, break cover and keep firing at the base, or intercept the enemy tank. Avoid returning to recent tiles without a reason. If blocked, try a different route.
+Choose ONE numbered option. Previews assume the enemy stays and does not fire. Shots beyond range 2 take multiple turns. A base lane lines up a shot at the enemy base, possibly through breakable bricks. ${advice[strategy ?? 'default']} Avoid returning to recent tiles without a reason. If blocked, try a different route.
 Invalid responses, request errors and ${TIMEOUT_SECONDS}-second timeouts skip your action. ${FAILURE_LIMIT} consecutive failures cause a forfeit before that turn resolves. Both pilots forfeiting together is a draw.
 Return only a JSON object with one field "choice" containing the integer number of your selected option for THIS turn.`;
 
@@ -69,8 +75,13 @@ export async function decide(config, state, side, signal, previousDecision, trai
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   if (config.script)
-    return { action: scriptedAction(config.script, state, side), error: null, ms: elapsed(), tokens: null };
-  const choices = choicesFor(state, side, trail);
+    return {
+      action: scriptedAction(config.script, state, side, config.strategy),
+      error: null,
+      ms: elapsed(),
+      tokens: null,
+    };
+  const choices = choicesFor(state, side, trail, config.strategy);
   const options = choices.map((c) => c.description);
   const skip = { move: '.', aim: state.tanks[side].dir, fire: false };
   const finish = (error, tokens = null, choice = null) => ({
@@ -96,7 +107,7 @@ export async function decide(config, state, side, signal, previousDecision, trai
         reasoning_effort: config.noThinking === true && !aliyun ? 'none' : undefined,
         enable_thinking: config.noThinking === true && aliyun ? false : undefined,
         messages: [
-          { role: 'system', content: rules },
+          { role: 'system', content: rules(config.strategy) },
           { role: 'user', content: observation(state, side, previousDecision, options) },
         ],
       }),

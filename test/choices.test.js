@@ -155,3 +155,18 @@ test('a recorded collision changes the very next model menu in a running match',
   }
   assert.ok(!turns[collisionTurn].state.events.some((e) => e.endsWith('move blocked')));
 });
+
+test('defense can spend a life to block an otherwise fatal shell', () => {
+  const state = initialState();
+  state.grid.fill('.'.repeat(BOARD_SIZE));
+  Object.assign(state.tanks[0], { x: 7, y: 14 });
+  state.shells = [{ x: 8, y: 13, dir: 'S', owner: 1 }];
+  assert.equal(step(state, [idle, idle]).bases[0].alive, false);
+  const choices = choicesFor(state, 0, [], 'defense');
+  assert.ok(choices.length);
+  for (const { action } of choices) {
+    const next = step(state, [action, idle]);
+    assert.equal(next.bases[0].alive, true);
+    assert.equal(next.tanks[0].lives, 2);
+  }
+});

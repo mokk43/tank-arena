@@ -23,13 +23,16 @@ function shot(state, side, from, aim) {
   }
 }
 
-function shortlist(candidates, turn) {
+function shortlist(candidates, turn, defending) {
   // Keep distinct movement options, including a way to reposition without
-  // firing. Omit idle turns and impending hits when alternatives exist.
-  const viable = candidates.filter((c) => !c.lostLife);
-  const pool = viable.length ? viable : candidates;
-  const useful = pool.filter((c) => c.action.fire || c.action.move !== '.');
-  const ranked = (useful.length ? useful : pool).sort(
+  // firing. Defenders may also hold their position without firing.
+  // A defender can spend a spare life to block an otherwise fatal shell.
+  const saves = defending ? candidates.filter((c) => c.survives) : [];
+  const pool = saves.length ? saves : candidates;
+  const safe = pool.filter((c) => !c.lostLife);
+  const viable = safe.length ? safe : pool;
+  const useful = viable.filter((c) => defending || c.action.fire || c.action.move !== '.');
+  const ranked = (useful.length ? useful : viable).sort(
     (a, b) =>
       a.priority - b.priority || a.contested - b.contested || a.returning - b.returning || a.steps - b.steps,
   );
@@ -49,7 +52,8 @@ function shortlist(candidates, turn) {
   return [...menu.slice(offset), ...menu.slice(0, offset)];
 }
 
-export function choicesFor(state, side, trail = []) {
+export function choicesFor(state, side, trail = [], strategy) {
+  const defending = strategy === 'defense';
   const me = state.tanks[side],
     enemy = state.tanks[1 - side];
   const home = state.bases[side],
@@ -79,8 +83,9 @@ export function choicesFor(state, side, trail = []) {
       const preview = step(state, side ? [idle, action] : [action, idle]);
       const lostLife = preview.tanks[side].lives < me.lives;
       const text = [...description];
-      const steps = laneDistance(preview, dest, base);
-      if (Number.isFinite(steps))
+      const steps = defending ? distance(dest, home) : laneDistance(preview, dest, base);
+      if (defending) text.push(`home base at range ${steps}`);
+      else if (Number.isFinite(steps))
         text.push(
           steps ? steps + (steps === 1 ? ' step' : ' steps') + ' to base lane' : 'in enemy base lane',
         );
@@ -94,14 +99,21 @@ export function choicesFor(state, side, trail = []) {
       if (!preview.bases[side].alive) text.push('home base falls');
       if (hit?.type === 'brick' && preview.grid[hit.point.y][hit.point.x] === '.') text.push('brick breaks');
       let priority = 3;
-      if (hit?.type === 'enemy base') priority = 0;
-      else if (hit?.type === 'enemy tank') priority = 1;
+      if (defending) priority = hit?.type === 'enemy tank' ? 0 : hit ? 2 : 1;
+      else if (hit?.type === 'enemy base') priority = 0;
+      else if (strategy === 'attack') {
+        if (hit && steps === 0 && directionTo(dest, base) === aim) {
+          priority = 1;
+          text.push('blocking the enemy base lane');
+        } else if (!hit) priority = 2;
+      } else if (hit?.type === 'enemy tank') priority = 1;
       else if (hit && directionTo(dest, base) === aim) priority = 2;
 
       candidates.push({
         action,
         description: text.join(' · '),
         lostLife,
+        survives: preview.bases[side].alive && preview.tanks[side].lives > 0,
         priority,
         steps,
         returning,
@@ -109,5 +121,5 @@ export function choicesFor(state, side, trail = []) {
       });
     }
   }
-  return shortlist(candidates, state.turn);
+  return shortlist(candidates, state.turn, defending);
 }

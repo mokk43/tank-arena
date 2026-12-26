@@ -200,3 +200,13 @@ test('configuration requires a bounded count and keeps keys off remote HTTP conn
   local.pilots[0].baseURL = 'http://remote.test/v1';
   assert.throws(() => validate(local), /HTTPS/);
 });
+
+test('only supported strategies are accepted for scripts and models', () => {
+  for (const pilot of [{ script: 'attack' }, pair.pilots[0]]) {
+    const config = (strategy) => ({ ...pair, pilots: [{ ...pilot, strategy }, pair.pilots[1]] });
+    validate(config('attack'));
+    validate(config('defense'));
+    assert.throws(() => validate(config(['attack'])), /strategy/);
+    assert.throws(() => validate(config('unknown')), /strategy/);
+  }
+});

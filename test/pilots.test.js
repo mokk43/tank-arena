@@ -201,3 +201,43 @@ test('scripted duel works offline with both side assignments', async (t) => {
   }
   assert.equal(mock.mock.callCount(), 0);
 });
+
+test('defense gives either model home distances, a chance to hold and a shot at an attacker', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion(selection));
+  for (const side of [0, 1]) {
+    const state = initialState();
+    state.grid.fill('.'.repeat(state.grid.length));
+    const me = state.tanks[side];
+    Object.assign(state.tanks[1 - side], { x: me.x, y: me.y + (side ? 2 : -2) });
+    const result = await decide({ ...config, strategy: 'defense' }, state, side);
+    const { messages } = JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+    assert.match(messages[0].content, /Guard your home base.*enemy tank/);
+    assert.doesNotMatch(messages[0].content, /Advance to a lane/);
+    assert.ok(result.options.some((o) => /^Hold .*home base at range 3.*no shot/.test(o)));
+    assert.ok(result.options.some((o) => /^Hold .*enemy tank.*enemy loses a life/.test(o)));
+    assert.deepEqual(result.action, choicesFor(state, side, [], 'defense')[1].action);
+  }
+});
+
+test('attack models can clear cover and finish the enemy base from either side', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion('{"choice":1}'));
+  for (const side of [0, 1]) {
+    const state = initialState();
+    state.grid.fill('.'.repeat(state.grid.length));
+    const { x, y } = state.bases[1 - side];
+    const dy = side ? -1 : 1;
+    Object.assign(state.tanks[side], { x, y: y + 2 * dy });
+    Object.assign(state.tanks[1 - side], { x: x + 2, y: y + 2 * dy });
+    const row = y + dy;
+    state.grid[row] = state.grid[row].slice(0, x) + '#' + state.grid[row].slice(x + 1);
+    const result = await decide({ ...config, strategy: 'attack' }, state, side);
+    const { messages } = JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+    assert.match(messages[0].content, /Prioritize destroying the enemy base/);
+    assert.doesNotMatch(messages[0].content, /or intercept the enemy tank/);
+    assert.match(result.options[0], /brick.*blocking the enemy base lane/);
+    const idle = { move: '.', aim: 'N', fire: false };
+    const next = step(state, side ? [idle, result.action] : [result.action, idle]);
+    const menu = choicesFor(next, side, [], 'attack');
+    assert.ok(menu.some((c) => c.description.includes('enemy base falls')));
+  }
+});

@@ -49,6 +49,14 @@ Tank starts and bases stay fixed. **Mirror edits** paints the opposite tile afte
 
 ## Play and replay
 
+Use the sliders on either pilot to set **Strategy** independently. **Pilot default** keeps the original behavior.
+
+**Attack** prioritizes destroying the enemy base from the first turn. Both scripts can break through bricks to reach a firing lane, then keep firing at the base. They avoid breaking cover within two tiles of home. Models receive instructions to focus on the base and a menu that favors direct shots and marks obstacles blocking the lane.
+
+**Defense** makes either script patrol within six tiles of home throughout the match. It can move one tile farther to line up a shot. It shoots at the opposing tank along clear lines and can spend a spare life to block a shell headed for its base. Two defenders may wait each other out and draw.
+
+For language models, **Defense** changes the instructions and action menu. It favors shots at the opposing tank, allows holding position without firing and shows distance to home instead of steps to an enemy base lane. If a shell would destroy the base this turn, the menu favors actions that save it, even at the cost of a spare life. The model still chooses the action. For a like-for-like benchmark, use the same strategy on both models. The strategy follows the pilot on side swaps and appears in exports.
+
 Both pilots choose independently from the same pre-turn battlefield. Each language model sees a marked grid, tank status, shells, its previous action and recent events. It also receives up to eight numbered actions. An example response selects the second option.
 
 ```json

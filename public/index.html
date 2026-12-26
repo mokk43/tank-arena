@@ -150,6 +150,10 @@
           session.
         </p>
         <div id="slots"></div>
+        <p>
+          Attack targets the enemy base. Defense guards your base and targets the opposing tank.
+          Two defenders may draw.
+        </p>
         <p>Saving changes clears the current replay and benchmark. Export them first to keep a copy.</p>
         <button class="primary">Save pilots</button>
       </form>
@@ -185,8 +189,10 @@
         choice in the turn log to see all the options.
       </p>
       <p>
-        Use the sliders icon on either pilot to choose models or scripts. Invalid responses, request errors
-        and <span id="timeoutSeconds"></span>-second timeouts skip that pilot’s action. After
+        Use the sliders icon on either pilot to choose a model or script and its strategy. Attack prioritizes
+        destroying the enemy base. Defense focuses on guarding home and eliminating the opposing tank.
+        Invalid responses, request errors and <span id="timeoutSeconds"></span>-second timeouts skip that
+        pilot’s action. After
         <span id="failureLimit"></span> consecutive failures, the pilot forfeits before that turn resolves. If
         both pilots forfeit together, the match is a draw.
       </p>
@@ -214,6 +220,11 @@
         <label
           >Pilot type<select class="type">
             <option value="llm">Language model</option>
+          </select></label
+        >
+        <label
+          >Strategy<select class="strategy">
+            <option value="">Pilot default</option>
           </select></label
         >
         <div class="endpoint">

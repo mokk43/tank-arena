@@ -1,4 +1,4 @@
-import { SCRIPTED_PILOTS, SIDE_NAMES } from '/rules.js';
+import { SCRIPTED_PILOTS, SIDE_NAMES, STRATEGIES } from '/rules.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const all = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -10,7 +10,8 @@ export async function initialPilots() {
 }
 
 export function nameOf(pilot) {
-  return pilot.script ? SCRIPTED_PILOTS.find(({ id }) => id === pilot.script).name : pilot.model;
+  const name = pilot.script ? SCRIPTED_PILOTS.find(({ id }) => id === pilot.script).name : pilot.model;
+  return pilot.strategy ? name + ' · ' + STRATEGIES[pilot.strategy] : name;
 }
 
 export function configurePilots(pilots, save) {
@@ -27,6 +28,9 @@ export function configurePilots(pilots, save) {
       if (p) type.add(new Option(p.model + ' · Server', String(index)));
     });
     type.value = pilot.preset ?? pilot.script ?? 'llm';
+    const strategy = $('.strategy', field);
+    for (const [id, label] of Object.entries(STRATEGIES)) strategy.add(new Option(label, id));
+    strategy.value = pilot.strategy ?? '';
     if (type.value === 'llm') {
       $('.url', field).value = pilot.baseURL;
       $('.model', field).value = pilot.model;
@@ -45,15 +49,17 @@ export function configurePilots(pilots, save) {
     e.preventDefault();
     const selected = all('#slots fieldset').map((field) => {
       const type = $('.type', field).value;
-      if (presets[Number(type)]) return presets[Number(type)];
+      const strategy = $('.strategy', field).value || undefined;
+      if (presets[Number(type)]) return { ...presets[Number(type)], strategy };
       return type === 'llm'
         ? {
             model: $('.model', field).value.trim(),
+            strategy,
             baseURL: $('.url', field).value.trim(),
             apiKey: $('.key', field).value.trim(),
             noThinking: $('.no-thinking', field).checked,
           }
-        : { script: type };
+        : { script: type, strategy };
     });
     $('#config').close();
     save(selected);

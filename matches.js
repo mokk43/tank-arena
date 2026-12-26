@@ -1,6 +1,6 @@
 import { initialState, same, step, validateGrid } from './engine.js';
 import { decide } from './pilots.js';
-import { FAILURE_LIMIT, MAX_BATCH_SIZE, SCRIPTED_PILOTS } from './rules.js';
+import { FAILURE_LIMIT, MAX_BATCH_SIZE, SCRIPTED_PILOTS, STRATEGIES } from './rules.js';
 
 export function validate({ pilots, count, grid }) {
   if (!Number.isInteger(count) || count < 1 || count > MAX_BATCH_SIZE)
@@ -8,6 +8,8 @@ export function validate({ pilots, count, grid }) {
   if (grid !== undefined) validateGrid(grid);
   if (!Array.isArray(pilots) || pilots.length !== 2) throw Error('Choose two pilots.');
   for (const pilot of pilots) {
+    if (pilot.strategy !== undefined && !Object.keys(STRATEGIES).includes(pilot.strategy))
+      throw Error('Unknown pilot strategy.');
     if (SCRIPTED_PILOTS.some(({ id }) => pilot.script === id)) continue;
     if (pilot.script || typeof pilot.model !== 'string' || !pilot.model.trim())
       throw Error('Enter a model name for each endpoint.');
