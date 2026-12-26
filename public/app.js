@@ -186,6 +186,8 @@ function render() {
   $('#runBatch .primary').disabled = !!active;
   $('#count').disabled = !!active;
   $('#editStage').disabled = !!active;
+  // Opening a replay swaps out `match`, which the live stream is still writing to.
+  for (const button of all('#replays button')) button.disabled = running('single');
   renderLog();
   for (const button of all('.configure')) button.disabled = !!active;
 }
