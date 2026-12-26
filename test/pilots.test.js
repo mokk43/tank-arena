@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState, step } from '../engine.js';
 import { choicesFor } from '../choices.js';
+import { run, validate } from '../matches.js';
 import { decide } from '../pilots.js';
 import { SCRIPTED_PILOTS, TURN_LIMIT } from '../rules.js';
 
@@ -130,6 +131,32 @@ test('invalid model output skips the turn, retaining reported token usage', asyn
   assert.equal(mock.mock.callCount(), count);
 });
 
+test('a code fence or leading think block around a choice is ignored', async (t) => {
+  let content;
+  t.mock.method(globalThis, 'fetch', async () => completion(content));
+  for (content of [
+    '```json\n{"choice":2}\n```',
+    '```\n{"choice":2}\n```',
+    ' ```JSON {"choice":2}``` \n',
+    '<think>\nWeigh {"choice":1}.\n</think>\n\n{"choice":2}',
+    '<think></think>```json\n{"choice":2}\n```',
+  ]) {
+    const result = await decide(config, initialState(), 0);
+    assert.equal(result.error, null, content);
+    assert.equal(result.choice, 2);
+  }
+  for (content of [
+    'Sure:\n```json\n{"choice":2}\n```',
+    '```json\n{"choice":2}\n```\nDone.',
+    '```json\n{"choice":1}\n```\n```json\n{"choice":2}\n```',
+    '<think>never closed {"choice":2}',
+    '{"choice":2}<think></think>',
+    '<think></think>I choose {"choice":2}',
+  ]) {
+    assert.equal((await decide(config, initialState(), 0)).error, 'Invalid action', content);
+  }
+});
+
 test('requests reasoning_effort none only when explicitly enabled', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', async () => completion(selection));
   for (const noThinking of [undefined, false, true]) {
@@ -248,4 +275,38 @@ test('attack models can clear cover and finish the enemy base from either side',
     const menu = choicesFor(next, side, [], 'attack');
     assert.ok(menu.some((c) => c.description.includes('enemy base falls')));
   }
+});
+
+test('the random baseline picks from the model menu and reruns identically', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected request'));
+  for (const side of [0, 1]) {
+    for (const strategy of [undefined, 'attack', 'defense']) {
+      const state = initialState();
+      const menu = choicesFor(state, side, [], strategy);
+      const pick = (match, turn = 0) =>
+        decide({ script: 'random', strategy }, { ...state, turn }, side, undefined, undefined, [], match);
+      const result = await pick(1);
+      assert.deepEqual(result.action, menu[result.choice - 1].action);
+      assert.deepEqual(result.options, menu.map((c) => c.description));
+      assert.equal(result.error, null);
+      assert.equal((await pick(1)).choice, result.choice);
+      const across = async (vary) => new Set(await Promise.all([...Array(40).keys()].map(vary))).size;
+      assert.ok((await across(async (i) => (await pick(i + 1)).choice)) > 2);
+      assert.ok((await across(async (i) => JSON.stringify((await pick(1, i)).action))) > 2);
+    }
+  }
+  assert.equal(mock.mock.callCount(), 0);
+});
+
+test('a batch against the random baseline passes each match number on', async () => {
+  const pilots = [{ script: 'random' }, { script: 'random', strategy: 'defense' }];
+  validate({ pilots, count: 3 });
+  const play = async () =>
+    (await Array.fromAsync(run({ pilots, count: 3 }, new AbortController().signal)))
+      .filter((e) => e.type === 'turn')
+      .map((e) => [e.match, ...e.decisions.map((d) => d.choice)]);
+  const first = await play();
+  assert.deepEqual(await play(), first);
+  const opening = (match) => first.filter(([m]) => m === match).slice(0, 10).map((turn) => turn.slice(1));
+  assert.notDeepEqual(opening(1), opening(3));
 });

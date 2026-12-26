@@ -187,3 +187,28 @@ test('base hits count through the last substep, including friendly fire and turn
   assert.equal(friendly.bases[0].destroyedBy, 0);
   assert.ok(friendly.events.includes('Blue destroyed its own base'));
 });
+test('cover broken by the rival is credited once per brick', () => {
+  const near = duel(7, 2, 9, 13);
+  near.grid[1] = '.......#'.padEnd(BOARD_SIZE, '.');
+  near.grid[14] = '.........#'.padEnd(BOARD_SIZE, '.');
+  const next = step(near, [act('.', 'N', true), act('.', 'S', true)]);
+  assert.deepEqual(next.breaches, [1, 1]);
+  assert.deepEqual(near.breaches, [0, 0]);
+
+  const own = duel(9, 13, 3, 3);
+  own.grid[14] = '.........#'.padEnd(BOARD_SIZE, '.');
+  const broke = step(own, [act('.', 'S', true), idle[1]]);
+  assert.equal(broke.grid[14][9], '.');
+  assert.deepEqual(broke.breaches, [0, 0]);
+
+  // Both pilots hit Orange's cover together. Only Blue gets the credit.
+  const shared = duel(5, 1, 9, 1);
+  shared.grid[1] = '.......#'.padEnd(BOARD_SIZE, '.');
+  const both = step(shared, [act('.', 'E', true), act('.', 'W', true)]);
+  assert.equal(both.grid[1][7], '.');
+  assert.deepEqual(both.breaches, [1, 0]);
+
+  const far = duel(3, 5, 12, 12);
+  far.grid[5] = '....#'.padEnd(BOARD_SIZE, '.');
+  assert.deepEqual(step(far, [act('.', 'E', true), idle[1]]).breaches, [0, 0]);
+});

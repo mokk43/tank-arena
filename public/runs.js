@@ -1,3 +1,5 @@
+import { pilotLabel } from '/report.js';
+
 export async function* readEvents(pilots, count, grid, signal) {
   const response = await fetch('/api/run', {
     method: 'POST',
@@ -19,12 +21,9 @@ export async function* readEvents(pilots, count, grid, signal) {
 }
 
 export function download(pilots, data, filename) {
-  const labels = pilots.map(({ script, model, noThinking, strategy, temperature }) =>
-    script
-      ? { script, strategy }
-      : { model, noThinking, strategy, temperature: temperature ?? 'provider default' },
-  );
-  const blob = new Blob([JSON.stringify({ pilots: labels, ...data })], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ pilots: pilots.map(pilotLabel), ...data })], {
+    type: 'application/json',
+  });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = filename + '.json';

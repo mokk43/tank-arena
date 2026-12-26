@@ -30,6 +30,8 @@ const basePositions = [
   { x: 7, y: 0 },
 ];
 const reserved = [...starts, ...basePositions];
+// Bricks this close to a base are its cover.
+const COVER_RADIUS = 2;
 const offsets = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0], '.': [0, 0] };
 
 export function initialState(grid = stage) {
@@ -40,6 +42,7 @@ export function initialState(grid = stage) {
     bases: basePositions.map((base) => ({ ...base, alive: true })),
     shells: [],
     kills: [0, 0],
+    breaches: [0, 0],
     result: null,
     events: [],
   };
@@ -159,6 +162,14 @@ function resolveHits(state, destroyed) {
     state.events.push(
       enemyHit ? `${SIDE_NAMES[i]} base destroyed` : `${SIDE_NAMES[i]} destroyed its own base`,
     );
+  }
+
+  // Credit cover broken by the rival's shells, once per brick.
+  for (const [i, base] of state.bases.entries()) {
+    const cells = bricks.filter(
+      (s) => s.owner !== i && Math.abs(s.x - base.x) + Math.abs(s.y - base.y) <= COVER_RADIUS,
+    );
+    state.breaches[1 - i] += new Set(cells.map(({ x, y }) => x + ',' + y)).size;
   }
 
   for (const { x, y } of bricks) {

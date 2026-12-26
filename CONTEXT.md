@@ -5,8 +5,16 @@ Tank Arena tests how two language models play a tank game.
 ## Language
 
 **Pilot**:
-A player controlling one tank and defending its own base. A pilot can be a language model or a scripted opponent.
+A player controlling one tank and defending its own base. A pilot can be a language model, a scripted opponent or a random baseline.
 _Avoid_: Bot, controller
+
+**Random baseline**:
+A pilot that picks at random from the options a language model would get. It marks the level a model should beat.
+_Avoid_: Random bot, dummy
+
+**Cover**:
+The bricks within two squares of a base.
+_Avoid_: Wall, fortification
 
 **Match**:
 A head-to-head contest between two pilots on one stage.

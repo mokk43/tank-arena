@@ -84,7 +84,7 @@ test('predictions respect incoming shells and a stationary target', () => {
   assert.ok(options.some((c) => c.description.includes('enemy base falls')));
   for (const c of options) {
     const next = step(state, [c.action, idle]);
-    assert.equal(next.tanks[0].lives, 3);
+    assert.equal(next.tanks[0].lives, next.result?.winner === 0 && c.description.includes('lose a life') ? 2 : 3);
     assert.equal(c.description.includes('enemy base falls'), !next.bases[1].alive);
   }
   assert.deepEqual(state, before);
@@ -156,17 +156,45 @@ test('a recorded collision changes the very next model menu in a running match',
   assert.ok(!turns[collisionTurn].state.events.some((e) => e.endsWith('move blocked')));
 });
 
-test('defense can spend a life to block an otherwise fatal shell', () => {
+const strategies = [undefined, 'attack', 'defense'];
+// Positions are given for Blue and rotated 180 degrees for Orange.
+const turned = (side, { x, y }) => (side ? { x: BOARD_SIZE - 1 - x, y: BOARD_SIZE - 1 - y } : { x, y });
+const act = (side, action) => (side ? [idle, action] : [action, idle]);
+function openBoard(side, mine, theirs, shell, dir) {
   const state = initialState();
   state.grid.fill('.'.repeat(BOARD_SIZE));
-  Object.assign(state.tanks[0], { x: 7, y: 14 });
-  state.shells = [{ x: 8, y: 13, dir: 'S', owner: 1 }];
-  assert.equal(step(state, [idle, idle]).bases[0].alive, false);
-  const choices = choicesFor(state, 0, [], 'defense');
-  assert.ok(choices.length);
-  for (const { action } of choices) {
-    const next = step(state, [action, idle]);
-    assert.equal(next.bases[0].alive, true);
-    assert.equal(next.tanks[0].lives, 2);
+  Object.assign(state.tanks[side], turned(side, mine));
+  if (theirs) Object.assign(state.tanks[1 - side], turned(side, theirs));
+  const heading = side ? { N: 'S', S: 'N' }[dir] : dir;
+  state.shells = [{ ...turned(side, shell), dir: heading, owner: 1 - side }];
+  return state;
+}
+
+test('every strategy spends a life to block an otherwise fatal shell', () => {
+  for (const side of [0, 1]) {
+    const state = openBoard(side, { x: 7, y: 14 }, null, { x: 8, y: 13 }, 'S');
+    assert.equal(step(state, [idle, idle]).bases[side].alive, false);
+    for (const strategy of strategies) {
+      const choices = choicesFor(state, side, [], strategy);
+      assert.ok(choices.length);
+      for (const { action } of choices) {
+        const next = step(state, act(side, action));
+        assert.equal(next.bases[side].alive, true);
+        assert.equal(next.tanks[side].lives, 2);
+      }
+    }
+  }
+});
+
+test('every strategy offers a winning shot that also costs a life', () => {
+  for (const side of [0, 1]) {
+    const state = openBoard(side, { x: 7, y: 3 }, { x: 12, y: 12 }, { x: 7, y: 2 }, 'S');
+    for (const strategy of strategies) {
+      const wins = choicesFor(state, side, [], strategy).filter(
+        ({ action }) => step(state, act(side, action)).result?.winner === side,
+      );
+      assert.equal(wins.length, 1);
+      assert.match(wins[0].description, /lose a life.*enemy base falls/);
+    }
   }
 });

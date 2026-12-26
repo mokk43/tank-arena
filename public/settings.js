@@ -1,4 +1,4 @@
-import { SCRIPTED_PILOTS, SIDE_NAMES, STRATEGIES } from '/rules.js';
+import { LOCAL_PILOTS, RANDOM_PILOT, SCRIPTED_PILOTS, SIDE_NAMES, STRATEGIES } from '/rules.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const all = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -9,11 +9,6 @@ export async function initialPilots() {
   return SCRIPTED_PILOTS.map(({ id }, slot) => presets[slot] ?? { script: id });
 }
 
-export function nameOf(pilot) {
-  const name = pilot.script ? SCRIPTED_PILOTS.find(({ id }) => id === pilot.script).name : pilot.model;
-  return pilot.strategy ? name + ' · ' + STRATEGIES[pilot.strategy] : name;
-}
-
 export function configurePilots(pilots, save) {
   const slots = $('#slots');
   slots.replaceChildren();
@@ -22,8 +17,8 @@ export function configurePilots(pilots, save) {
     const field = slots.lastElementChild;
     $('legend', field).textContent = 'Pilot 0' + (i + 1) + ' · ' + SIDE_NAMES[i];
     const type = $('.type', field);
-    for (const { id, name } of SCRIPTED_PILOTS)
-      type.add(new Option(name + ' · Scripted', id), type.length - 1);
+    for (const { id, name } of LOCAL_PILOTS)
+      type.add(new Option(name + (id === RANDOM_PILOT.id ? ' · Random' : ' · Scripted'), id), type.length - 1);
     presets.forEach((p, index) => {
       if (p) type.add(new Option(p.model + ' · Server', String(index)));
     });
@@ -43,7 +38,7 @@ export function configurePilots(pilots, save) {
       $('.endpoint', field).hidden = hide;
       for (const input of all('.endpoint input', field)) input.disabled = hide;
       // Server models take a temperature too. Scripts have none.
-      const scripted = SCRIPTED_PILOTS.some(({ id }) => id === type.value);
+      const scripted = LOCAL_PILOTS.some(({ id }) => id === type.value);
       $('.sampling', field).hidden = $('.temperature', field).disabled = scripted;
     };
     type.onchange();

@@ -3,9 +3,9 @@ import { decide } from './pilots.js';
 import {
   FAILURE_LIMIT,
   INVALID_ACTION,
+  LOCAL_PILOTS,
   MAX_BATCH_SIZE,
   PROTOCOL_VERSION,
-  SCRIPTED_PILOTS,
   STRATEGIES,
 } from './rules.js';
 
@@ -20,7 +20,7 @@ export function validate({ pilots, count, grid }) {
   for (const pilot of pilots) {
     if (pilot.strategy !== undefined && !Object.keys(STRATEGIES).includes(pilot.strategy))
       throw Error('Unknown pilot strategy.');
-    if (SCRIPTED_PILOTS.some(({ id }) => pilot.script === id)) continue;
+    if (LOCAL_PILOTS.some(({ id }) => pilot.script === id)) continue;
     if (pilot.script || typeof pilot.model !== 'string' || !pilot.model.trim())
       throw Error('Enter a model name for each endpoint.');
     const { temperature } = pilot;
@@ -45,6 +45,7 @@ function newStats() {
     noContests: 0,
     kills: 0,
     bases: 0,
+    cover: 0,
     failures: 0,
     invalid: 0,
     calls: 0,
@@ -76,7 +77,7 @@ export async function* run({ pilots, count, grid }, signal, choose = decide) {
       signal.throwIfAborted();
       const decisions = await Promise.all(
         order.map((id, side) =>
-          choose(pilots[id], state, side, signal, previousDecisions[side], trails[side]),
+          choose(pilots[id], state, side, signal, previousDecisions[side], trails[side], match),
         ),
       );
       signal.throwIfAborted();
@@ -132,6 +133,7 @@ export async function* run({ pilots, count, grid }, signal, choose = decide) {
       if (state.result.winner === side) stat.wins++;
       if (state.result.winner === null) stat.draws++;
       stat.kills += state.kills[side];
+      stat.cover += state.breaches[side];
       if (state.bases[1 - side].destroyedBy === side) stat.bases++;
     });
     yield { type: 'score', match, stats: structuredClone(stats) };

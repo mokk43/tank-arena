@@ -26,10 +26,11 @@ function shot(state, side, from, aim) {
 function shortlist(candidates, turn, defending) {
   // Keep distinct movement options, including a way to reposition without
   // firing. Defenders may also hold their position without firing.
-  // A defender can spend a spare life to block an otherwise fatal shell.
-  const saves = defending ? candidates.filter((c) => c.survives) : [];
+  // Drop actions that lose outright when another avoids it, even if that costs
+  // a spare life to block a shell. A winning action stays at any price.
+  const saves = candidates.filter((c) => c.survives);
   const pool = saves.length ? saves : candidates;
-  const safe = pool.filter((c) => !c.lostLife);
+  const safe = pool.filter((c) => !c.lostLife || c.wins);
   const viable = safe.length ? safe : pool;
   const useful = viable.filter((c) => defending || c.action.fire || c.action.move !== '.');
   const ranked = (useful.length ? useful : viable).sort(
@@ -108,13 +109,15 @@ export function choicesFor(state, side, trail = [], strategy) {
         } else if (!hit) priority = 2;
       } else if (hit?.type === 'enemy tank') priority = 1;
       else if (hit && directionTo(dest, base) === aim) priority = 2;
+      const wins = preview.result?.winner === side;
 
       candidates.push({
         action,
         description: text.join(' · '),
+        wins,
         lostLife,
         survives: preview.bases[side].alive && preview.tanks[side].lives > 0,
-        priority,
+        priority: wins ? -1 : priority,
         steps,
         returning,
         contested,

@@ -335,3 +335,35 @@ test('only supported strategies are accepted for scripts and models', () => {
     assert.throws(() => validate(config('unknown')), /strategy/);
   }
 });
+
+test('broken cover follows the pilot across sides and skips no contests', async () => {
+  const play = async (failFrom) => {
+    const choose = async (_, state, side) => {
+      const action = side ? idle : scriptedAction('attack', state, side);
+      return { action, error: state.turn >= failFrom ? 'Timed out' : null, ms: 1, tokens: null };
+    };
+    return Array.fromAsync(run(pair, new AbortController().signal, choose));
+  };
+  const clean = await play(Infinity);
+  const [first, second] = clean.filter((e) => e.state?.result).map((e) => e.state.breaches);
+  assert.ok(first[0] > 0);
+  assert.deepEqual(first, second);
+  assert.deepEqual(
+    clean.filter((e) => e.type === 'score').map(({ stats }) => stats.map((s) => s.cover)),
+    [
+      [first[0], 0],
+      [first[0], second[0]],
+    ],
+  );
+
+  const breached = clean.find((e) => e.type === 'turn' && e.state.breaches[0]).state.turn;
+  const failed = await play(breached);
+  assert.ok(failed.find((e) => e.state?.result).state.breaches[0] > 0);
+  assert.deepEqual(
+    failed.at(-1).stats.map((s) => [s.noContests, s.cover]),
+    [
+      [2, 0],
+      [2, 0],
+    ],
+  );
+});

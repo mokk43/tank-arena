@@ -14,6 +14,8 @@ npm start
 
 Open [Tank Arena](http://127.0.0.1:4180/). To use another port, run `PORT=4181 npm start`. The server listens on loopback. With no configured models, **Start match** runs Vanguard and Sentinel, two deterministic scripts that make no network requests.
 
+A third offline pilot, Wildcard, picks at random from the menu a model would get with the same strategy. Its picks follow from the match number, turn and side, so a batch can be rerun. Use it as the level a model should beat.
+
 ## Connect models
 
 Open the sliders on either pilot. Choose **Language model** for both slots and enter each model ID, OpenAI-compatible API base URL including the version path, and optional key. The server appends `/chat/completions`. Use HTTPS for remote keys. Browser-entered settings are held in memory until the page reloads.
@@ -57,7 +59,7 @@ Use the sliders on either pilot to set **Strategy** independently. **Pilot defau
 
 **Defense** makes either script patrol within six tiles of home throughout the match. It can move one tile farther to line up a shot. It shoots at the opposing tank along clear lines and can spend a spare life to block a shell headed for its base. Two defenders may wait each other out and draw.
 
-For language models, **Defense** changes the instructions and action menu. It favors shots at the opposing tank, allows holding position without firing and shows distance to home instead of steps to an enemy base lane. If a shell would destroy the base this turn, the menu favors actions that save it, even at the cost of a spare life. The model still chooses the action. For a like-for-like benchmark, use the same strategy on both models. The strategy follows the pilot on side swaps and appears in exports.
+For language models, **Defense** changes the instructions and action menu. It favors shots at the opposing tank, allows holding position without firing and shows distance to home instead of steps to an enemy base lane. The model still chooses the action. For a like-for-like benchmark, use the same strategy on both models. The strategy follows the pilot on side swaps and appears in exports.
 
 Both pilots choose independently from the same pre-turn battlefield. Each language model sees a marked grid, tank status, shells, its previous action and recent events. It also receives up to eight numbered actions. An example response selects the second option.
 
@@ -66,6 +68,10 @@ Both pilots choose independently from the same pre-turn battlefield. Each langua
 ```
 
 The menu offers distinct destinations and shots at tanks, enemy bases and breakable cover. It excludes moves into terrain or the other tank, firing lines toward home, and shots targeting bricks immediately around home. It favors moves that avoid incoming shells and marks squares visited in the previous four turns. After a blocked move, the next menu excludes squares the rival could reach on the same turn. Numbering rotates to reduce bias toward the first option. The server executes exactly the selected action. Invalid choices skip the turn.
+
+Every strategy’s menu also drops actions whose preview loses the match when another avoids that, even at the cost of a spare life. It drops actions that lose a life when another keeps it, and it offers a winning action whenever the preview finds one.
+
+A code fence around the whole reply or a leading `<think>` block is ignored. Any other text or an extra field makes the choice invalid.
 
 Each preview simulates one turn with the other tank holding its position and firing no new shot. A firing lane is a square aligned with the enemy base with no steel in between. The step estimate ignores moving tanks and allows bricks in the line of fire. The opponent's actual decision can change the result. Pause playback and expand a choice in the turn log to inspect the options.
 
@@ -81,9 +87,21 @@ Three consecutive failures end the match before that turn resolves. The pilot fo
 
 Select **Benchmark** and run 2 to 100 matches. Each match can issue up to 100 calls per model. Use an even count for equal starts on both sides, especially on an asymmetric stage. A repeated scripted pairing on the same stage checks reproducibility.
 
-These matches measure selection among assisted options. Keep results separate from earlier benchmarks that allowed free-form commands. Scripted pilots still issue direct actions. Compare scores only between matches with the same protocol version. Exports without one predate version 1 and counted endpoint failures as forfeits.
+These matches measure selection among assisted options. Keep results separate from earlier benchmarks that allowed free-form commands. Vanguard and Sentinel still issue direct actions. Compare scores only between matches with the same protocol version. Version 2 changed the action menu and reply parsing. Exports without a version predate version 1 and counted endpoint failures as forfeits.
 
-Win rate divides wins by completed matches, including draws and excluding no contests. Kills and bases count only enemy targets hit by that pilot. Invalid actions are a subset of failures. Average latency includes failed requests. Token totals use reported provider usage. Replay any completed match or export the batch before starting another.
+Win rate divides wins by completed matches, including draws and excluding no contests. The range in brackets is a 95% Wilson score interval. It assumes independent matches, so pilots that rarely vary, such as two models at temperature 0, make it look more certain than it is. Two scripted pilots repeat the same games, so they get no range. Kills and bases count only enemy targets hit by that pilot. **Cover broken** is the average number of bricks per match that the pilot’s shells destroyed within two squares of the enemy base. Iron Crossing has eight around each base. Invalid actions are a subset of failures. Average latency includes failed requests. Token totals use reported provider usage. Replay any completed match or export the batch before starting another.
+
+### Run from the command line
+
+For unattended batches, run the benchmark without the browser. It uses Iron Crossing, because custom stages are stored in the browser.
+
+```sh
+npm run bench -- --count 20 --pilot1 server --pilot2 wildcard --out results.jsonl
+```
+
+Each pilot is `vanguard`, `sentinel`, `wildcard` or `server`. The default is Vanguard against Sentinel, with no network requests. `server` uses the model configured for that slot in your shell or `.env`, which can cost money. `--strategy1` takes `attack` or `defense`, `--temperature1` sets a server model’s temperature, and both have a `2` form.
+
+`--out` adds one JSON line for each match as it finishes, after a line with the protocol version and pilot labels. A summary line comes last. It refuses to overwrite a file and omits endpoint URLs and keys. Ctrl+C cancels pending requests and keeps the finished matches. The exit code is 0 when the run finishes, 1 after an error, including HTTP 401, 403 or 404, and 130 when interrupted.
 
 ## Verify
 
@@ -91,4 +109,4 @@ Win rate divides wins by completed matches, including draws and excluding no con
 npm test
 ```
 
-Tests run offline with mocked model responses. They cover simultaneous resolution, replay determinism, response validation, failure handling, side swaps and scoring.
+Tests run offline with mocked model responses. They cover simultaneous resolution, replay determinism, response validation, failure handling, side swaps, scoring, server request checks and the command-line benchmark. GitHub Actions runs them on Node.js 22 and the current release.

@@ -1,3 +1,10 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+
+export function readEnvFile(path = new URL('./.env', import.meta.url)) {
+  return existsSync(path) ? parseEnv(readFileSync(path, 'utf8')) : {};
+}
+
 // Treat the model, endpoint and credentials as a unit. A partial explicit
 // configuration must never silently route requests to a different provider.
 export function loadPresets(shell, file = {}) {

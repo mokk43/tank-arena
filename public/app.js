@@ -2,8 +2,16 @@ import { BOARD_SIZE, initialState } from '/engine.js';
 import { TILE_SIZE, draw, portrait, icon } from './art.js';
 import { editStage, isOriginal, loadGrid } from './editor.js';
 import { readEvents, download } from './runs.js';
-import { configurePilots, nameOf, initialPilots } from './settings.js';
-import { TURN_LIMIT, MAX_BATCH_SIZE, FAILURE_LIMIT, TIMEOUT_SECONDS, SIDE_NAMES } from '/rules.js';
+import { configurePilots, initialPilots } from './settings.js';
+import { SCORE_COLUMNS, nameOf, repeats, scoreRows } from '/report.js';
+import {
+  TURN_LIMIT,
+  MAX_BATCH_SIZE,
+  FAILURE_LIMIT,
+  TIMEOUT_SECONDS,
+  RANDOM_PILOT,
+  SIDE_NAMES,
+} from '/rules.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const all = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -63,8 +71,8 @@ function resultText(result) {
 function renderPilots(root, order, state) {
   all(root + ' article').forEach((card, i) => {
     const pilot = pilots[order[i]];
-    $('.eyebrow', card).textContent =
-      'Pilot 0' + (order[i] + 1) + ' · ' + (pilot.script ? 'Scripted' : 'LLM');
+    const kind = pilot.script === RANDOM_PILOT.id ? 'Random' : pilot.script ? 'Scripted' : 'LLM';
+    $('.eyebrow', card).textContent = 'Pilot 0' + (order[i] + 1) + ' · ' + kind;
     const title = $('h2', card);
     title.textContent = title.title = nameOf(pilot);
     title.classList.toggle('model', !pilot.script);
@@ -284,36 +292,15 @@ function renderScores() {
     table.append(tr);
   };
   if (completed) {
-    row('th', [
-      'Pilot',
-      'Wins',
-      'Win rate',
-      'Draws',
-      'Kills',
-      'Bases',
-      'Invalid',
-      'Failures',
-      'Avg latency',
-      'Tokens',
-    ]);
-    scores.forEach((s, i) =>
-      row('td', [
-        i + 1 + ' · ' + nameOf(pilots[i]),
-        s.wins,
-        completed > s.noContests ? ((s.wins / (completed - s.noContests)) * 100).toFixed(1) + '%' : '–',
-        s.draws,
-        s.kills,
-        s.bases,
-        s.invalid,
-        s.failures,
-        pilots[i].script ? '–' : Math.round(s.ms / s.calls) + ' ms',
-        s.callsWithUsage ? s.tokens.toLocaleString() : '–',
-      ]),
-    );
+    row('th', SCORE_COLUMNS);
+    for (const values of scoreRows(pilots, scores, completed)) row('td', values);
   }
-  $('#missing').textContent = scores.some((s, i) => !pilots[i].script && s.callsWithUsage < s.calls)
-    ? 'Token totals include only requests with reported usage.'
-    : '';
+  const notes = [];
+  if (completed && !repeats(pilots))
+    notes.push('Brackets show a 95% interval for the win rate, assuming independent matches.');
+  if (scores.some((s, i) => !pilots[i].script && s.callsWithUsage < s.calls))
+    notes.push('Token totals include only requests with reported usage.');
+  $('#missing').textContent = notes.join(' ');
   const replays = $('#replays');
   replays.replaceChildren();
   batch.slice(0, completed).forEach((record, i) => {

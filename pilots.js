@@ -4,6 +4,7 @@ import {
   DIRECTIONS,
   FAILURE_LIMIT,
   INVALID_ACTION,
+  RANDOM_PILOT,
   SIDE_NAMES,
   TIMEOUT_SECONDS,
   TURN_LIMIT,
@@ -62,8 +63,14 @@ function observation(state, side, previousDecision, options) {
 
 function parseChoice(content, count) {
   if (typeof content !== 'string') return null;
+  // A leading reasoning block or a code fence around the whole reply does not
+  // change the choice. Anything else outside the JSON is still invalid.
+  const answer = content
+    .trim()
+    .replace(/^<think>[\s\S]*?<\/think>\s*/, '')
+    .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
   try {
-    const reply = JSON.parse(content);
+    const reply = JSON.parse(answer);
     if (
       reply &&
       Object.keys(reply).length === 1 &&
@@ -78,9 +85,29 @@ function parseChoice(content, count) {
   return null;
 }
 
-export async function decide(config, state, side, signal, previousDecision, trail = []) {
+// A mulberry32 step seeded by match, turn and side, so a batch can be rerun exactly.
+function randomIndex(count, match, turn, side) {
+  let t = (Math.imul(match, 1009) + turn * 2 + side + 0x6d2b79f5) | 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) % count;
+}
+
+export async function decide(config, state, side, signal, previousDecision, trail = [], match = 1) {
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
+  if (config.script === RANDOM_PILOT.id) {
+    const choices = choicesFor(state, side, trail, config.strategy);
+    const choice = randomIndex(choices.length, match, state.turn, side) + 1;
+    return {
+      action: choices[choice - 1].action,
+      error: null,
+      ms: elapsed(),
+      tokens: null,
+      choice,
+      options: choices.map((c) => c.description),
+    };
+  }
   if (config.script)
     return {
       action: scriptedAction(config.script, state, side, config.strategy),
