@@ -1,6 +1,16 @@
 import { initialState, same, step, validateGrid } from './engine.js';
 import { decide } from './pilots.js';
-import { FAILURE_LIMIT, MAX_BATCH_SIZE, SCRIPTED_PILOTS, STRATEGIES } from './rules.js';
+import {
+  FAILURE_LIMIT,
+  INVALID_ACTION,
+  MAX_BATCH_SIZE,
+  PROTOCOL_VERSION,
+  SCRIPTED_PILOTS,
+  STRATEGIES,
+} from './rules.js';
+
+// The endpoint refused the key or model, so every later request would fail too.
+const REFUSALS = ['HTTP 401', 'HTTP 403', 'HTTP 404'];
 
 export function validate({ pilots, count, grid }) {
   if (!Number.isInteger(count) || count < 1 || count > MAX_BATCH_SIZE)
@@ -13,6 +23,9 @@ export function validate({ pilots, count, grid }) {
     if (SCRIPTED_PILOTS.some(({ id }) => pilot.script === id)) continue;
     if (pilot.script || typeof pilot.model !== 'string' || !pilot.model.trim())
       throw Error('Enter a model name for each endpoint.');
+    const { temperature } = pilot;
+    if (temperature !== undefined && !(Number.isFinite(temperature) && temperature >= 0 && temperature <= 2))
+      throw Error('Choose a temperature from 0 to 2.');
     const url = new URL(pilot.baseURL);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
       throw Error('Enter an HTTP(S) API base URL without credentials, query or fragment.');
@@ -29,6 +42,7 @@ function newStats() {
   return {
     wins: 0,
     draws: 0,
+    noContests: 0,
     kills: 0,
     bases: 0,
     failures: 0,
@@ -45,11 +59,19 @@ export async function* run({ pilots, count, grid }, signal, choose = decide) {
   const stats = pilots.map(newStats);
   for (let match = 1; match <= count; match++) {
     const order = match % 2 ? [0, 1] : [1, 0];
-    const streak = [0, 0];
+    const streaks = [[], []];
     let previousDecisions = [];
     const trails = [[], []];
     let state = initialState(grid);
-    yield { type: 'start', match, order, state };
+    let refusal;
+    yield {
+      type: 'start',
+      match,
+      order,
+      protocol: PROTOCOL_VERSION,
+      startedAt: new Date().toISOString(),
+      state,
+    };
     while (!state.result) {
       signal.throwIfAborted();
       const decisions = await Promise.all(
@@ -60,20 +82,26 @@ export async function* run({ pilots, count, grid }, signal, choose = decide) {
       signal.throwIfAborted();
       decisions.forEach(({ error, ms, tokens }, side) => {
         const stat = stats[order[side]];
-        streak[side] = error ? streak[side] + 1 : 0;
+        streaks[side] = error ? [...streaks[side], error] : [];
         stat.calls++;
         stat.ms += ms;
         if (error) stat.failures++;
-        if (error === 'Invalid action') stat.invalid++;
+        if (error === INVALID_ACTION) stat.invalid++;
         if (tokens != null) {
           stat.tokens += tokens;
           stat.callsWithUsage++;
         }
+        if (REFUSALS.includes(error)) refusal ??= { pilot: order[side], error };
       });
-      const forfeits = streak.map((n) => n >= FAILURE_LIMIT);
-      if (forfeits.some(Boolean)) {
-        const winner = forfeits.every(Boolean) ? null : forfeits.indexOf(false);
-        state = { ...state, turn: state.turn + 1, result: { winner, reason: 'forfeit' }, events: [] };
+      const forfeits = streaks.map((errors) => errors.length >= FAILURE_LIMIT);
+      if (refusal || forfeits.some(Boolean)) {
+        // A forfeit counts only when the model caused every failure behind it.
+        const noContest =
+          refusal ||
+          streaks.some((errors, side) => forfeits[side] && errors.some((e) => e !== INVALID_ACTION));
+        const winner = noContest || forfeits.every(Boolean) ? null : forfeits.indexOf(false);
+        const reason = noContest ? 'no contest' : 'forfeit';
+        state = { ...state, turn: state.turn + 1, result: { winner, reason }, events: [] };
       } else {
         const before = state.tanks;
         state = step(
@@ -97,11 +125,19 @@ export async function* run({ pilots, count, grid }, signal, choose = decide) {
     }
     order.forEach((id, side) => {
       const stat = stats[id];
+      if (state.result.reason === 'no contest') {
+        stat.noContests++;
+        return;
+      }
       if (state.result.winner === side) stat.wins++;
       if (state.result.winner === null) stat.draws++;
       stat.kills += state.kills[side];
       if (state.bases[1 - side].destroyedBy === side) stat.bases++;
     });
     yield { type: 'score', match, stats: structuredClone(stats) };
+    if (refusal) {
+      yield { type: 'abort', match, ...refusal };
+      return;
+    }
   }
 }

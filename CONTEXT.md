@@ -44,5 +44,9 @@ _Avoid_: Strategy, plan
 A square aligned with the enemy base with no steel in the way. Bricks in the lane may still need to be cleared.
 
 **Forfeit**:
-A loss triggered by three consecutive failed decisions from one pilot. Both pilots forfeiting on the same turn produces a draw.
+A loss triggered by three consecutive invalid choices from one pilot. Both pilots forfeiting on the same turn produces a draw.
 _Avoid_: Disqualification
+
+**No contest**:
+A match that counts for neither pilot because a pilot’s endpoint failed.
+_Avoid_: Void match, draw

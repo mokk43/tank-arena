@@ -2,6 +2,11 @@ export const TURN_LIMIT = 100;
 export const MAX_BATCH_SIZE = 100;
 export const FAILURE_LIMIT = 3;
 export const TIMEOUT_SECONDS = 30;
+// Bump when a change makes new scores incomparable with old ones, such as a
+// change to the prompt, action menu, turn rules or scoring.
+export const PROTOCOL_VERSION = 1;
+// The only failure attributed to the model. All others come from its endpoint.
+export const INVALID_ACTION = 'Invalid action';
 
 export const SIDE_NAMES = ['Blue', 'Orange'];
 export const DIRECTIONS = ['N', 'E', 'S', 'W'];

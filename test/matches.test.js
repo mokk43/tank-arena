@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState } from '../engine.js';
 import { run, validate } from '../matches.js';
+import { PROTOCOL_VERSION } from '../rules.js';
 import { scriptedAction } from '../scripted-pilots.js';
 
 const pair = {
@@ -172,7 +173,7 @@ test('each pilot receives only its own previous decision, isolated from replays 
 test('success resets failure streak and a simultaneous forfeit is a draw', async () => {
   const choose = async (_, state) => ({
     action: idle,
-    error: state.turn === 2 ? null : 'Timed out',
+    error: state.turn === 2 ? null : 'Invalid action',
     ms: 20,
     tokens: null,
   });
@@ -180,6 +181,130 @@ test('success resets failure streak and a simultaneous forfeit is a draw', async
   assert.equal(events.at(-2).state.turn, 6);
   assert.deepEqual(events.at(-2).state.result, { winner: null, reason: 'forfeit' });
   assert.equal(events.at(-1).stats[0].draws, 1);
+});
+
+// Each pilot replays its own list of errors, one per turn, whichever side it is on.
+const failing = (...scripts) => {
+  return async (pilot, { turn }) => ({
+    action: idle,
+    error: scripts[pair.pilots.indexOf(pilot)][turn] ?? null,
+    ms: 1,
+    tokens: null,
+  });
+};
+const invalid = 'Invalid action';
+
+async function play(choose, count = 2) {
+  const events = await Array.fromAsync(run({ ...pair, count }, new AbortController().signal, choose));
+  return {
+    events,
+    results: events.filter((e) => e.state?.result).map((e) => e.state.result),
+    stats: events.findLast((e) => e.type === 'score').stats,
+  };
+}
+
+test('an endpoint failure behind a forfeit makes the match no contest on either assignment', async () => {
+  const noContest = { winner: null, reason: 'no contest' };
+  for (const error of ['HTTP 429', 'HTTP 500', 'Request failed', 'Invalid response', 'Timed out']) {
+    for (const streak of [
+      [error, error, error],
+      [invalid, error, invalid],
+    ]) {
+      const { results, stats } = await play(failing([], streak));
+      assert.deepEqual(results, [noContest, noContest]);
+      assert.deepEqual(
+        stats.map((s) => [s.wins, s.draws, s.noContests, s.failures]),
+        [
+          [0, 0, 2, 0],
+          [0, 0, 2, 6],
+        ],
+      );
+    }
+  }
+});
+
+test('a forfeit stands when the model alone caused the losing streak', async () => {
+  const forfeit = [
+    { winner: 0, reason: 'forfeit' },
+    { winner: 1, reason: 'forfeit' },
+  ];
+  // An endpoint failure cleared by a success, or one on the winning side, does not void it.
+  const earlier = await play(failing([], ['Timed out', null, invalid, invalid, invalid]));
+  assert.deepEqual(earlier.results, forfeit);
+  const rival = await play(failing([null, null, 'HTTP 429'], [invalid, invalid, invalid]));
+  assert.deepEqual(rival.results, forfeit);
+});
+
+test('a simultaneous forfeit with any endpoint failure is no contest', async () => {
+  const { results, stats } = await play(
+    failing([invalid, invalid, invalid], [invalid, invalid, 'Timed out']),
+    1,
+  );
+  assert.deepEqual(results, [{ winner: null, reason: 'no contest' }]);
+  assert.equal(stats[0].draws, 0);
+});
+
+test('kills scored before an endpoint failure are not counted', async () => {
+  const choose = async (_, state, side) => ({
+    action: side ? idle : scriptedAction('attack', state, side),
+    error: side && state.kills[0] ? 'Timed out' : null,
+    ms: 1,
+    tokens: null,
+  });
+  const { events, stats } = await play(choose, 1);
+  const last = events.at(-2).state;
+  assert.deepEqual(last.kills, [1, 0]);
+  assert.equal(last.result.reason, 'no contest');
+  assert.deepEqual(
+    stats.map((s) => [s.wins, s.kills, s.bases, s.noContests]),
+    [
+      [0, 0, 0, 1],
+      [0, 0, 0, 1],
+    ],
+  );
+});
+
+test('a refused key or model stops the batch and names the pilot on either side', async () => {
+  for (const error of ['HTTP 401', 'HTTP 403', 'HTTP 404']) {
+    // Match 1 ends in a forfeit, then pilot 1 is refused while playing Blue in match 2.
+    let match = 0;
+    const script = failing([], [invalid, invalid, invalid]);
+    const refused = failing([], [error]);
+    const choose = async (pilot, state, side) => {
+      if (state.turn === 0 && side === 0) match++;
+      return (match === 1 ? script : refused)(pilot, state);
+    };
+    const { events, results, stats } = await play(choose, 5);
+    assert.deepEqual(results, [
+      { winner: 0, reason: 'forfeit' },
+      { winner: null, reason: 'no contest' },
+    ]);
+    assert.deepEqual(events.at(-1), { type: 'abort', match: 2, pilot: 1, error });
+    assert.deepEqual(
+      stats.map((s) => [s.wins, s.noContests]),
+      [
+        [1, 1],
+        [0, 1],
+      ],
+    );
+  }
+});
+
+test('each match records the protocol version and start time', async () => {
+  const { events } = await play(failing([invalid, invalid, invalid], []));
+  const starts = events.filter((e) => e.type === 'start');
+  assert.equal(starts.length, 2);
+  for (const { protocol, startedAt } of starts) {
+    assert.equal(protocol, PROTOCOL_VERSION);
+    assert.equal(new Date(startedAt).toISOString(), startedAt);
+  }
+});
+
+test('temperature is optional and limited to 0 through 2', () => {
+  const config = (temperature) => ({ ...pair, pilots: [{ ...pair.pilots[0], temperature }, pair.pilots[1]] });
+  for (const temperature of [undefined, 0, 0.7, 2]) validate(config(temperature));
+  for (const temperature of [-0.1, 2.1, '0.7', null, NaN])
+    assert.throws(() => validate(config(temperature)), /temperature/);
 });
 
 test('aborting the match prevents further pilot requests', async () => {

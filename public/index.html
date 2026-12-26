@@ -191,10 +191,12 @@
       <p>
         Use the sliders icon on either pilot to choose a model or script and its strategy. Attack prioritizes
         destroying the enemy base. Defense focuses on guarding home and eliminating the opposing tank.
-        Invalid responses, request errors and <span id="timeoutSeconds"></span>-second timeouts skip that
+        Invalid choices, request errors and <span id="timeoutSeconds"></span>-second timeouts skip that
         pilot’s action. After
-        <span id="failureLimit"></span> consecutive failures, the pilot forfeits before that turn resolves. If
-        both pilots forfeit together, the match is a draw.
+        <span id="failureLimit"></span> consecutive failures, the match ends before that turn resolves. The
+        pilot forfeits if all of those failures were invalid choices. If any was a request error or timeout,
+        the match is no contest and counts for neither pilot. If both pilots forfeit together, the match is a
+        draw. HTTP 401, 403 or 404 stops the whole run.
       </p>
       <p>
         Playback controls only affect the viewer. Use Stop run to cancel future requests. A match can send up
@@ -227,6 +229,15 @@
             <option value="">Pilot default</option>
           </select></label
         >
+        <label class="sampling"
+          >Temperature (optional)<input
+            type="number"
+            class="temperature"
+            min="0"
+            max="2"
+            step="any"
+            placeholder="Provider default"
+        /></label>
         <div class="endpoint">
           <label>Model ID<input class="model" required placeholder="qwen3.5:2b" /></label>
           <label

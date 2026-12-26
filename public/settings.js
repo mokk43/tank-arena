@@ -31,6 +31,7 @@ export function configurePilots(pilots, save) {
     const strategy = $('.strategy', field);
     for (const [id, label] of Object.entries(STRATEGIES)) strategy.add(new Option(label, id));
     strategy.value = pilot.strategy ?? '';
+    $('.temperature', field).value = pilot.temperature ?? '';
     if (type.value === 'llm') {
       $('.url', field).value = pilot.baseURL;
       $('.model', field).value = pilot.model;
@@ -40,7 +41,10 @@ export function configurePilots(pilots, save) {
     type.onchange = () => {
       const hide = type.value !== 'llm';
       $('.endpoint', field).hidden = hide;
-      for (const input of all('input', field)) input.disabled = hide;
+      for (const input of all('.endpoint input', field)) input.disabled = hide;
+      // Server models take a temperature too. Scripts have none.
+      const scripted = SCRIPTED_PILOTS.some(({ id }) => id === type.value);
+      $('.sampling', field).hidden = $('.temperature', field).disabled = scripted;
     };
     type.onchange();
   });
@@ -50,11 +54,14 @@ export function configurePilots(pilots, save) {
     const selected = all('#slots fieldset').map((field) => {
       const type = $('.type', field).value;
       const strategy = $('.strategy', field).value || undefined;
-      if (presets[Number(type)]) return { ...presets[Number(type)], strategy };
+      const entered = $('.temperature', field).value;
+      const temperature = entered === '' ? undefined : Number(entered);
+      if (presets[Number(type)]) return { ...presets[Number(type)], strategy, temperature };
       return type === 'llm'
         ? {
             model: $('.model', field).value.trim(),
             strategy,
+            temperature,
             baseURL: $('.url', field).value.trim(),
             apiKey: $('.key', field).value.trim(),
             noThinking: $('.no-thinking', field).checked,

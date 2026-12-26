@@ -39,6 +39,8 @@ Both slots also accept `PILOT_1_MODEL`, `PILOT_1_URL`, `PILOT_1_KEY`, `PILOT_1_N
 
 The thinking switch sends [Alibaba Cloud's `enable_thinking: false`](https://help.aliyun.com/en/model-studio/qwen-api-via-openai-chat-completions) on aliyuncs.com subdomains and [`reasoning_effort: "none"`](https://docs.ollama.com/api/openai-compatibility) elsewhere. Leave it off for endpoints without this option, including the [Qwen3-VL Instruct edition](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct). Both models receive text, including when the model supports images.
 
+Each model pilot, including a server pilot, takes an optional **Temperature** from 0 to 2 in its settings. Leave it empty to send none and use the provider’s default. Some reasoning models reject the parameter, which makes their matches no contest.
+
 ## Edit the stage
 
 Select **Edit stage** beside the stage number in **Arena**. Choose **Brick**, **Steel**, **Water** or **Floor**, then click, tap or drag across the grid. Floor removes obstacles. With the grid focused, use the arrow keys to move and Space to paint.
@@ -69,17 +71,19 @@ Each preview simulates one turn with the other tank holding its position and fir
 
 Movement and aim use N, E, S or W. A move of `.` holds position. Both tanks move one square, then fire. Blocked moves, swaps and contested destinations leave tanks in place without cancelling their shots. Shells travel two squares per turn, cross water and one another, stop at steel, and destroy the first brick, tank or base hit. A tank that moves onto a live shell loses a life but can still fire that turn. Friendly fire counts. A destroyed tank respawns with one fewer life on its starting square or the nearest free square.
 
-Losing all three lives or a base ends the match. Simultaneous losses and unresolved matches after 100 turns are draws. An invalid response, HTTP error or 30-second timeout skips that action without retries. Three consecutive failures forfeit before that turn resolves. Both pilots forfeiting together produces a draw.
+Losing all three lives or a base ends the match. Simultaneous losses and unresolved matches after 100 turns are draws. An invalid choice, request error or 30-second timeout skips that action without retries. Request errors are HTTP error statuses, network failures and responses that are not JSON.
 
-**Pause** holds the current frame while new turns remain available to step through, seek and export. **Stop run** cancels pending requests and prevents future turns. Use the timeline and turn log to inspect actions. **Export** saves recorded states and decisions as JSON without endpoint URLs, keys or raw model responses. Replays in the viewer last until the page reloads, the match resets or the pilots change.
+Three consecutive failures end the match before that turn resolves. The pilot forfeits only if all three were invalid choices. If any was a request error or timeout, the match is **no contest** and counts for neither pilot. Both pilots forfeiting together produces a draw. HTTP 401, 403 or 404 makes the current match no contest at once and stops the run. A shorter run of failures still costs the pilot those turns, and the match counts.
+
+**Pause** holds the current frame while new turns remain available to step through, seek and export. **Stop run** cancels pending requests and prevents future turns. Use the timeline and turn log to inspect actions. **Export** saves recorded states and decisions as JSON, with each match’s protocol version and start time and each model’s temperature setting. It omits endpoint URLs, keys and raw model responses. Replays in the viewer last until the page reloads, the match resets or the pilots change.
 
 ## Benchmark
 
 Select **Benchmark** and run 2 to 100 matches. Each match can issue up to 100 calls per model. Use an even count for equal starts on both sides, especially on an asymmetric stage. A repeated scripted pairing on the same stage checks reproducibility.
 
-These matches measure selection among assisted options. Keep results separate from earlier benchmarks that allowed free-form commands. Scripted pilots still issue direct actions.
+These matches measure selection among assisted options. Keep results separate from earlier benchmarks that allowed free-form commands. Scripted pilots still issue direct actions. Compare scores only between matches with the same protocol version. Exports without one predate version 1 and counted endpoint failures as forfeits.
 
-Win rate divides wins by all completed matches, including draws. Kills and bases count only enemy targets hit by that pilot. Invalid actions are a subset of failures. Average latency includes failed requests. Token totals use reported provider usage. Replay any completed match or export the batch before starting another.
+Win rate divides wins by completed matches, including draws and excluding no contests. Kills and bases count only enemy targets hit by that pilot. Invalid actions are a subset of failures. Average latency includes failed requests. Token totals use reported provider usage. Replay any completed match or export the batch before starting another.
 
 ## Verify
 

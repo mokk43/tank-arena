@@ -61,7 +61,7 @@ createServer(async (req, res) => {
     config.pilots = config.pilots.map((p) => {
       if (!Object.hasOwn(p, 'preset')) return p;
       if (!Number.isInteger(p.preset) || !presets[p.preset]) throw Error('Unknown server pilot.');
-      return { ...presets[p.preset], strategy: p.strategy };
+      return { ...presets[p.preset], strategy: p.strategy, temperature: p.temperature };
     });
     validate(config);
   } catch (error) {

@@ -39,10 +39,8 @@ test('sends full observation from the assigned side and returns action with usag
   const rules = messages[0].content;
   assert.match(rules, /16x16 grid/);
   assert.match(rules, /Defend your base.*lose the match.*own shot/);
-  assert.match(
-    rules,
-    /Invalid responses.*skip your action.*3 consecutive failures.*before that turn resolves/,
-  );
+  assert.match(rules, /Invalid choices.*skip your action.*3 consecutive failures.*before that turn resolves/);
+  assert.match(rules, /request error or timeout among them makes it no contest/);
   assert.match(rules, /Both pilots forfeiting together is a draw/);
   assert.match(rules, /pass through water and each other/);
   assert.match(rules, /starting square or the nearest free square/);
@@ -146,6 +144,16 @@ test('requests reasoning_effort none only when explicitly enabled', async (t) =>
     const payload = JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
     assert.equal(payload.enable_thinking, noThinking ? false : undefined);
     assert.equal(payload.reasoning_effort, undefined);
+  }
+});
+
+test('sends a temperature only when the pilot sets one', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion(selection));
+  for (const temperature of [undefined, 0, 1.5]) {
+    await decide({ ...config, temperature }, initialState(), 0);
+    const payload = JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+    assert.equal(payload.temperature, temperature);
+    assert.equal(Object.hasOwn(payload, 'temperature'), temperature !== undefined);
   }
 });
 

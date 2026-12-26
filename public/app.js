@@ -50,9 +50,14 @@ const reason = {
   simultaneous: 'Simultaneous defeat',
   'turn limit': 'Turn limit',
   forfeit: 'Forfeit',
+  'no contest': 'Endpoint failure',
 };
-function resultText({ winner, reason: key }) {
-  return (winner == null ? 'Draw' : SIDE_NAMES[winner] + ' wins') + ' · ' + reason[key];
+function verdict({ winner, reason: key }) {
+  if (key === 'no contest') return 'No contest';
+  return winner == null ? 'Draw' : SIDE_NAMES[winner] + ' wins';
+}
+function resultText(result) {
+  return verdict(result) + ' · ' + reason[result.reason];
 }
 
 function renderPilots(root, order, state) {
@@ -158,9 +163,7 @@ function render() {
   const last = match.frames.length - 1;
   const ready = last === 0 && !running('single');
   $('#status').textContent = state.result
-    ? state.result.winner == null
-      ? 'Draw'
-      : SIDE_NAMES[state.result.winner] + ' wins'
+    ? verdict(state.result)
     : ready
       ? 'Ready'
       : !playing
@@ -266,7 +269,13 @@ function setupBenchmark() {
 $('#count').oninput = setupBenchmark;
 function renderScores() {
   $('#results').hidden = false;
-  $('#progress').textContent = completed + ' / ' + $('#count').value + ' matches completed';
+  const noContests = scores[0]?.noContests;
+  $('#progress').textContent =
+    completed +
+    ' / ' +
+    $('#count').value +
+    ' matches completed' +
+    (noContests ? ' · ' + noContests + ' no contest' : '');
   const table = $('#scores');
   table.replaceChildren();
   const row = (tag, values) => {
@@ -291,7 +300,7 @@ function renderScores() {
       row('td', [
         i + 1 + ' · ' + nameOf(pilots[i]),
         s.wins,
-        ((s.wins / completed) * 100).toFixed(1) + '%',
+        completed > s.noContests ? ((s.wins / (completed - s.noContests)) * 100).toFixed(1) + '%' : '–',
         s.draws,
         s.kills,
         s.bases,
@@ -314,7 +323,7 @@ function renderScores() {
       'Match ' +
         (i + 1) +
         ' · ' +
-        (result.winner == null ? 'Draw' : 'Pilot ' + (record.order[result.winner] + 1) + ' wins'),
+        (result.winner == null ? verdict(result) : 'Pilot ' + (record.order[result.winner] + 1) + ' wins'),
     );
     button.insertAdjacentHTML('afterbegin', icon('play'));
     button.onclick = () => {
@@ -328,6 +337,13 @@ function renderScores() {
 }
 
 function receive(event, single) {
+  if (event.type === 'abort') {
+    $('#error').textContent =
+      `Pilot 0${event.pilot + 1} endpoint returned ${event.error}. ` +
+      'Check its API key, base URL and model ID. Run stopped.';
+    $('#error').hidden = false;
+    return;
+  }
   if (event.type === 'score') {
     if (!single) {
       scores = event.stats;
@@ -337,7 +353,8 @@ function receive(event, single) {
     return;
   }
   if (event.type === 'start') {
-    const record = { order: event.order, frames: [{ state: event.state }] };
+    const { order, protocol, startedAt, state } = event;
+    const record = { order, protocol, startedAt, frames: [{ state }] };
     if (single) match = record;
     else batch.push(record);
   } else {

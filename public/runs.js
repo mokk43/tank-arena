@@ -19,8 +19,10 @@ export async function* readEvents(pilots, count, grid, signal) {
 }
 
 export function download(pilots, data, filename) {
-  const labels = pilots.map(({ script, model, noThinking, strategy }) =>
-    script ? { script, strategy } : { model, noThinking, strategy },
+  const labels = pilots.map(({ script, model, noThinking, strategy, temperature }) =>
+    script
+      ? { script, strategy }
+      : { model, noThinking, strategy, temperature: temperature ?? 'provider default' },
   );
   const blob = new Blob([JSON.stringify({ pilots: labels, ...data })], { type: 'application/json' });
   const link = document.createElement('a');

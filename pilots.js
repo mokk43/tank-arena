@@ -1,6 +1,13 @@
 import { choicesFor } from './choices.js';
 import { BOARD_SIZE, advance, open } from './engine.js';
-import { DIRECTIONS, FAILURE_LIMIT, SIDE_NAMES, TIMEOUT_SECONDS, TURN_LIMIT } from './rules.js';
+import {
+  DIRECTIONS,
+  FAILURE_LIMIT,
+  INVALID_ACTION,
+  SIDE_NAMES,
+  TIMEOUT_SECONDS,
+  TURN_LIMIT,
+} from './rules.js';
 import { scriptedAction } from './scripted-pilots.js';
 
 const advice = {
@@ -14,7 +21,7 @@ Read the ${BOARD_SIZE}x${BOARD_SIZE} grid as (x,y) from (0,0) at top left. East 
 Y your tank, H your base, T enemy tank, B enemy base. * marks one or more shells on floor, + on water. See the shell list for directions and owners.
 Both pilots choose independently, move one tile or stay (.), then optionally fire. If both move to one tile, neither moves but both still fire. A tank moving onto a shell still fires. Shells travel two tiles per turn, pass through water and each other, and stop at steel or the first brick, tank or base they destroy. A lost tank respawns next turn at its starting square or the nearest free square if lives remain.
 Choose ONE numbered option. Previews assume the enemy stays and does not fire. Shots beyond range 2 take multiple turns. A base lane lines up a shot at the enemy base, possibly through breakable bricks. ${advice[strategy ?? 'default']} Avoid returning to recent tiles without a reason. If blocked, try a different route.
-Invalid responses, request errors and ${TIMEOUT_SECONDS}-second timeouts skip your action. ${FAILURE_LIMIT} consecutive failures cause a forfeit before that turn resolves. Both pilots forfeiting together is a draw.
+Invalid choices, request errors and ${TIMEOUT_SECONDS}-second timeouts skip your action. ${FAILURE_LIMIT} consecutive failures end the match before that turn resolves. You forfeit if all of them were invalid choices. A request error or timeout among them makes it no contest. Both pilots forfeiting together is a draw.
 Return only a JSON object with one field "choice" containing the integer number of your selected option for THIS turn.`;
 
 function battlefield({ grid, tanks, bases, shells }, side) {
@@ -104,6 +111,7 @@ export async function decide(config, state, side, signal, previousDecision, trai
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       body: JSON.stringify({
         model: config.model,
+        temperature: config.temperature,
         reasoning_effort: config.noThinking === true && !aliyun ? 'none' : undefined,
         enable_thinking: config.noThinking === true && aliyun ? false : undefined,
         messages: [
@@ -120,7 +128,7 @@ export async function decide(config, state, side, signal, previousDecision, trai
     const usage = data?.usage?.total_tokens;
     const tokens = Number.isSafeInteger(usage) && usage >= 0 ? usage : null;
     const choice = parseChoice(data?.choices?.[0]?.message?.content, choices.length);
-    return finish(choice ? null : 'Invalid action', tokens, choice);
+    return finish(choice ? null : INVALID_ACTION, tokens, choice);
   } catch (error) {
     if (signal?.aborted) return finish('Cancelled');
     if (timeout.aborted) return finish('Timed out');
