@@ -107,6 +107,9 @@ Each pilot is `vanguard`, `sentinel`, `wildcard` or `server`. The default is Van
 
 ```sh
 npm test
+npx -y node@22 --test
 ```
 
-Tests run offline with mocked model responses. They cover simultaneous resolution, replay determinism, response validation, failure handling, side swaps, scoring, server request checks and the command-line benchmark. GitHub Actions runs them on Node.js 22 and the current release.
+The first command uses your installed Node.js. The second checks Node.js 22, the oldest supported version, and downloads it on first use.
+
+Tests run offline with mocked model responses. They cover simultaneous resolution, replay determinism, response validation, failure handling, side swaps, scoring, server request checks and the command-line benchmark.
