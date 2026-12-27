@@ -114,7 +114,8 @@ test('after a collision both pilots get alternatives that cannot contest the sam
     { move: 'S', aim: 'W', fire: true },
   ];
   const collision = step(state, attack);
-  assert.deepEqual(collision.events, ['Blue move blocked', 'Orange move blocked']);
+  assert.deepEqual(collision.events, ['Blue move blocked', 'Orange move blocked', 'Shells collided']);
+  assert.deepEqual(collision.shells, []);
   const [blue, orange] = [0, 1].map((side) => {
     const choices = choicesFor(collision, side, [{ ...state.tanks[side], blocked: true }]);
     assert.ok(choices.some((c) => c.action.move !== '.'));
@@ -170,9 +171,39 @@ function openBoard(side, mine, theirs, shell, dir) {
   return state;
 }
 
-test('every strategy spends a life to block an otherwise fatal shell', () => {
+test('return routes go around water that a shell can cross, and stop warning behind steel or brick', () => {
+  const state = openBoard(0, { x: 7, y: 13 }, { x: 10, y: 9 }, { x: 8, y: 12 }, 'S');
+  state.grid[13] = '........~.......';
+  const choices = choicesFor(state, 0);
+  assert.ok(choices.some((c) => /Move S .*1 step to defend/.test(c.description)));
+  assert.ok(choices.some((c) => /Move N .*3 steps to defend/.test(c.description)));
+  for (const tile of ['X', '#']) {
+    state.grid[13] = '........' + tile + '.......';
+    assert.ok(choicesFor(state, 0).every((c) => !/to defend|inbound/.test(c.description)));
+  }
+});
+
+test('counterfire stops a shell headed home even after the attacker leaves the lane', () => {
   for (const side of [0, 1]) {
     const state = openBoard(side, { x: 7, y: 14 }, null, { x: 8, y: 13 }, 'S');
+    for (const strategy of strategies) {
+      const choices = choicesFor(state, side, [], strategy);
+      assert.ok(choices.length);
+      for (const { action, description } of choices) {
+        const next = step(state, act(side, action));
+        assert.deepEqual(next.events, ['Shells collided']);
+        assert.equal(next.bases[side].alive, true);
+        assert.equal(next.tanks[side].lives, 3);
+        assert.match(description, /incoming shell.*stops the shot/);
+      }
+    }
+  }
+});
+
+test('every strategy spends a life to block an otherwise fatal shell', () => {
+  for (const side of [0, 1]) {
+    // One tile from home, the only block is to drive onto the shell.
+    const state = openBoard(side, { x: 7, y: 14 }, null, { x: 8, y: 14 }, 'S');
     assert.equal(step(state, [idle, idle]).bases[side].alive, false);
     for (const strategy of strategies) {
       const choices = choicesFor(state, side, [], strategy);

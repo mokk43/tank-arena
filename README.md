@@ -53,7 +53,7 @@ Tank starts and bases stay fixed. **Mirror edits** paints the opposite tile afte
 
 ## Play and replay
 
-Use the sliders on either pilot to set **Strategy** independently. **Pilot default** keeps the original behavior.
+Use the sliders on either pilot to set **Strategy** independently. **Pilot default** leaves models free to balance attack and defense.
 
 **Attack** prioritizes destroying the enemy base from the first turn. Both scripts can break through bricks to reach a firing lane, then keep firing at the base. They avoid breaking cover within two tiles of home. Models receive instructions to focus on the base and a menu that favors direct shots and marks obstacles blocking the lane.
 
@@ -73,9 +73,13 @@ Every strategy’s menu also drops actions whose preview loses the match when an
 
 A code fence around the whole reply or a leading `<think>` block is ignored. Any other text or an extra field makes the choice invalid.
 
-Each preview simulates one turn with the other tank holding its position and firing no new shot. A firing lane is a square aligned with the enemy base with no steel in between. The step estimate ignores moving tanks and allows bricks in the line of fire. The opponent's actual decision can change the result. Pause playback and expand a choice in the turn log to inspect the options.
+The standard preview simulates one turn with the other tank holding its position and firing no new shot. A firing lane is a square aligned with the enemy base with no steel in between. Each model sees how close the opponent is to a firing lane at home. Lane distances ignore moving tanks and allow bricks in the line of fire.
 
-Movement and aim use N, E, S or W. A move of `.` holds position. Both tanks move one square, then fire. Blocked moves, swaps and contested destinations leave tanks in place without cancelling their shots. Shells travel two squares per turn, cross water and one another, stop at steel, and destroy the first brick, tank or base hit. A tank that moves onto a live shell loses a life but can still fire that turn. Friendly fire counts. A destroyed tank respawns with one fewer life on its starting square or the nearest free square.
+When a shell has a clear path home or the opponent can fire down a lane this turn, the model sees a warning for one threat. It shows the remaining bricks or when an unblocked shot could hit. **Steps to defend** counts open moves from each destination to a square where the tank can block the lane or shoot at the attacker from up to two squares away.
+
+On an exposed lane, a separate preview shows what happens if the opponent makes the indicated attack. A tank can fire back to cancel a shell even after the attacker leaves. The model still chooses the action, and the opponent can act differently. Pause playback and expand a choice in the turn log to inspect the options.
+
+Movement and aim use N, E, S or W. A move of `.` holds position. Both tanks move one square, then fire. Blocked moves, swaps and contested destinations leave tanks in place without cancelling their shots. Shells travel two squares per turn, cross water, stop at steel, and destroy the first brick, tank or base hit. Shells that reach the same square at the same time or meet head-on between squares cancel each other before dealing damage. A tank that moves onto a live shell loses a life but can still fire that turn. Friendly fire counts. A destroyed tank respawns with one fewer life on its starting square or the nearest free square.
 
 Losing all three lives or a base ends the match. Simultaneous losses and unresolved matches after 100 turns are draws. An invalid choice, request error or 30-second timeout skips that action without retries. Request errors are HTTP error statuses, network failures and responses that are not JSON.
 
@@ -87,7 +91,7 @@ Three consecutive failures end the match before that turn resolves. The pilot fo
 
 Select **Benchmark** and run 2 to 100 matches. Each match can issue up to 100 calls per model. Use an even count for equal starts on both sides, especially on an asymmetric stage. A repeated scripted pairing on the same stage checks reproducibility.
 
-These matches measure selection among assisted options. Keep results separate from earlier benchmarks that allowed free-form commands. Vanguard and Sentinel still issue direct actions. Compare scores only between matches with the same protocol version. Version 2 changed the action menu and reply parsing. Exports without a version predate version 1 and counted endpoint failures as forfeits.
+These matches measure selection among assisted options. Keep results separate from earlier benchmarks that allowed free-form commands. Vanguard and Sentinel still issue direct actions. Compare scores only between matches with the same protocol version. Version 4 added home base warnings, defensive routes and counterfire options. Version 3 introduced shell collisions. Version 2 changed the action menu and reply parsing. Exports without a version predate version 1 and counted endpoint failures as forfeits.
 
 Win rate divides wins by completed matches, including draws and excluding no contests. The range in brackets is a 95% Wilson score interval. It assumes independent matches, so pilots that rarely vary, such as two models at temperature 0, make it look more certain than it is. Two scripted pilots repeat the same games, so they get no range. Kills and bases count only enemy targets hit by that pilot. **Cover broken** is the average number of bricks per match that the pilot’s shells destroyed within two squares of the enemy base. Iron Crossing has eight around each base. Invalid actions are a subset of failures. Average latency includes failed requests. Token totals use reported provider usage. Replay any completed match or export the batch before starting another.
 

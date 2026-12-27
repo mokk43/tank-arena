@@ -1,4 +1,5 @@
 import { DIRECTIONS } from '/rules.js';
+import { advance, SHELL_STEP, step } from '/engine.js';
 
 const heading = (dir) => (DIRECTIONS.indexOf(dir) * Math.PI) / 2;
 
@@ -202,9 +203,44 @@ export function swatch(canvas, tile) {
   terrain(painter(canvas).rect, [tile], 0, 0, 0);
 }
 
+function between(from, to, fraction) {
+  return {
+    ...from,
+    x: from.x + (to.x - from.x) * fraction,
+    y: from.y + (to.y - from.y) * fraction,
+  };
+}
+
+export function animateTurn(start, { state, decisions }) {
+  if (['forfeit', 'no contest'].includes(state.result?.reason)) return () => start;
+  const flights = [];
+  step(start, decisions.map((decision) => decision.action), flights);
+  return (progress) => {
+    // Give tank movement and each square of shell travel equal time.
+    const phase = progress * (1 + flights.length * SHELL_STEP);
+    if (phase < 1) {
+      const tanks = start.tanks.map((tank, i) => {
+        const target = flights[0].tanks[i];
+        return { ...between(tank, target, phase), dir: target.dir };
+      });
+      return { ...start, tanks };
+    }
+    const travel = (phase - 1) / SHELL_STEP;
+    const flight = flights[Math.floor(travel)];
+    const shells = flight.shells.map((shell) => ({
+      ...shell,
+      ...advance(shell, shell.dir, (travel % 1) * SHELL_STEP),
+    }));
+    const tanks = flight.tanks.map((tank, i) =>
+      tank.lives < start.tanks[i].lives ? { ...tank, lives: 0 } : tank,
+    );
+    return { ...flight, tanks, shells };
+  };
+}
+
 export function draw(canvas, state, tick = 0) {
   const { ctx, rect: r } = painter(canvas);
-  const at = ({ x, y }) => ctx.setTransform(1, 0, 0, 1, x * TILE_SIZE, y * TILE_SIZE);
+  const at = ({ x, y }) => ctx.setTransform(1, 0, 0, 1, Math.round(x * TILE_SIZE), Math.round(y * TILE_SIZE));
   state.grid.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) {
       at({ x, y });

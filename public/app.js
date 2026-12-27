@@ -1,5 +1,5 @@
 import { BOARD_SIZE, initialState } from '/engine.js';
-import { TILE_SIZE, draw, portrait, icon } from './art.js';
+import { TILE_SIZE, animateTurn, draw, portrait, icon } from './art.js';
 import { editStage, isOriginal, loadGrid } from './editor.js';
 import { readEvents, download } from './runs.js';
 import { configurePilots, initialPilots } from './settings.js';
@@ -41,10 +41,16 @@ for (const i of all('[data-icon]')) i.outerHTML = icon(i.dataset.icon);
 let pilots = await initialPilots();
 let grid = loadGrid();
 const fresh = () => ({ order: [0, 1], frames: [{ state: initialState(grid) }] });
+const FPS = 30;
+const FRAMES_PER_TURN = 0.8 * FPS;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let match = fresh(),
   cursor = 0,
   playing = false,
-  timer;
+  animation,
+  transition,
+  frame = 0,
+  tick = 0;
 let active = null,
   batch = [],
   scores = [],
@@ -163,9 +169,14 @@ function refreshTimeline() {
   $('#seek').value = cursor;
 }
 
+function drawBoard() {
+  const state = frame && transition ? transition(frame / FRAMES_PER_TURN) : current();
+  draw(board, state, tick);
+}
+
 function render() {
   const state = current();
-  draw(board, state);
+  drawBoard();
   renderPilots('#arena', match.order, state);
   $('#turn').textContent = pad(cursor);
   const last = match.frames.length - 1;
@@ -203,14 +214,33 @@ function render() {
   for (const button of all('.configure')) button.disabled = !!active;
 }
 
-function showFrame(index, play = false) {
-  clearTimeout(timer);
+function showFrame(index, play = false, now = performance.now()) {
   cursor = index;
-  playing = play && (cursor < match.frames.length - 1 || running('single'));
+  frame = 0;
+  transition = null;
+  setPlayback(play, now);
+}
+
+function setPlayback(play, last = performance.now()) {
+  cancelAnimationFrame(animation);
+  const next = match.frames[cursor + 1];
+  playing = play && (!!next || running('single'));
   render();
-  if (playing && cursor < match.frames.length - 1) {
-    timer = setTimeout(() => showFrame(cursor + 1, true), 800 / Number($('#speed').value));
+  if (!playing || !next) return;
+  if (!reducedMotion.matches) transition ??= animateTurn(current(), next);
+  const speed = Number($('#speed').value);
+  function update(now) {
+    const elapsed = Math.floor((now - last) * FPS / 1000);
+    if (elapsed > 0) {
+      // Keep the fractional time left over from the display's refresh cycle.
+      last += elapsed * 1000 / FPS;
+      frame += elapsed * speed;
+      if (frame >= FRAMES_PER_TURN) return showFrame(cursor + 1, true, last);
+      if (transition && !$('#arena').hidden) drawBoard();
+    }
+    animation = requestAnimationFrame(update);
   }
+  animation = requestAnimationFrame(update);
 }
 function switchView(arena) {
   $('#arena').hidden = !arena;
@@ -377,7 +407,7 @@ async function start(count) {
     }
   } finally {
     active = null;
-    if (single) showFrame(cursor, playing);
+    if (single) setPlayback(playing);
     else render();
   }
 }
@@ -385,7 +415,8 @@ for (const b of all('.stop')) b.onclick = () => active?.controller.abort();
 $('#play').onclick = () => {
   if (match.frames.length === 1 && !active) return start(1);
   const restart = !playing && !running('single') && cursor === match.frames.length - 1;
-  showFrame(restart ? 0 : cursor, !playing);
+  if (restart) showFrame(0, true);
+  else setPlayback(!playing);
 };
 $('#next').onclick = () => showFrame(cursor + 1);
 $('#reset').onclick = () => {
@@ -393,7 +424,7 @@ $('#reset').onclick = () => {
   showFrame(0);
 };
 $('#seek').oninput = (e) => showFrame(Number(e.target.value));
-$('#speed').onchange = () => showFrame(cursor, playing);
+$('#speed').onchange = () => setPlayback(playing);
 $('#runBatch').onsubmit = (e) => {
   e.preventDefault();
   start(Number($('#count').value));
@@ -404,9 +435,9 @@ $('#exportBatch').onclick = () =>
   download(pilots, { scores, matches: batch.slice(0, completed) }, 'benchmark');
 setupBenchmark();
 showFrame(0);
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  let tick = 0;
+if (!reducedMotion.matches) {
   setInterval(() => {
-    if (!document.hidden && !$('#arena').hidden && !board.hidden) draw(board, current(), ++tick);
+    tick++;
+    if (!transition && !document.hidden && !$('#arena').hidden && !board.hidden) drawBoard();
   }, 420);
 }

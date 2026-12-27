@@ -129,13 +129,17 @@ test('shells fire after movement and cross water while tanks cannot', () => {
   assert.equal(blocked.grid[3][4], 'X');
 });
 
-test('two shots hitting the same brick together both stop', () => {
-  const state = duel(3, 5, 5, 5);
-  state.grid[5] = '....#'.padEnd(BOARD_SIZE, '.');
-  const next = step(state, [act('.', 'E', true), act('.', 'W', true)]);
-  assert.equal(next.grid[5][4], '.');
-  assert.deepEqual(next.shells, []);
-  assert.deepEqual(next.kills, [0, 0]);
+test('opposing shots cancel on or between squares during either square of travel', () => {
+  for (const gap of [1, 2, 3, 4]) {
+    const state = duel(3, 5, 3 + gap, 5);
+    const flights = [];
+    const next = step(state, [act('.', 'E', true), act('.', 'W', true)], flights);
+    assert.equal(flights[gap - 1].shells.length, 2);
+    assert.deepEqual((flights[gap] ?? next).shells, []);
+    assert.deepEqual(next.shells, []);
+    assert.deepEqual(next.kills, [0, 0]);
+    assert.deepEqual(next.events, ['Shells collided']);
+  }
 });
 
 test('a tank entering a shell fires, loses one life and respawns clear of the opponent', () => {
@@ -150,10 +154,15 @@ test('a tank entering a shell fires, loses one life and respawns clear of the op
   assert.equal(Math.abs(x - start.x) + Math.abs(y - start.y), 1);
 });
 
-test('simultaneous hits remove one life and the final hit ends the match', () => {
+test('perpendicular shots cancel before hitting a tank unless they arrive at different times', () => {
   const state = duel(4, 5, 6, 5);
   state.shells = [{ x: 4, y: 3, dir: 'S', owner: 1 }];
   const attack = [idle[0], act('.', 'W', true)];
+  const collision = step(state, attack);
+  assert.equal(collision.tanks[0].lives, 3);
+  assert.deepEqual(collision.shells, []);
+  assert.deepEqual(collision.kills, [0, 0]);
+  state.shells[0].y = 4;
   const next = step(state, attack);
   assert.deepEqual(next.tanks[0], { ...initialState().tanks[0], lives: 2 });
   assert.deepEqual(next.kills, [0, 1]);
@@ -163,10 +172,14 @@ test('simultaneous hits remove one life and the final hit ends the match', () =>
   assert.equal(step(end, attack), end);
 });
 
-test('shells cross and both pilots can lose their last life on the same turn', () => {
+test('separate hits can cost both pilots their last life on the same turn', () => {
   const state = duel(4, 5, 6, 5);
   state.tanks.forEach((t) => (t.lives = 1));
-  const end = step(state, [act('.', 'E', true), act('.', 'W', true)]);
+  state.shells = [
+    { x: 4, y: 3, dir: 'S', owner: 1 },
+    { x: 6, y: 7, dir: 'N', owner: 0 },
+  ];
+  const end = step(state, idle);
   assert.deepEqual(end.kills, [1, 1]);
   assert.deepEqual(end.result, { winner: null, reason: 'simultaneous' });
 });
@@ -201,12 +214,12 @@ test('cover broken by the rival is credited once per brick', () => {
   assert.equal(broke.grid[14][9], '.');
   assert.deepEqual(broke.breaches, [0, 0]);
 
-  // Both pilots hit Orange's cover together. Only Blue gets the credit.
+  // The shells cancel before either can break Orange's cover.
   const shared = duel(5, 1, 9, 1);
   shared.grid[1] = '.......#'.padEnd(BOARD_SIZE, '.');
   const both = step(shared, [act('.', 'E', true), act('.', 'W', true)]);
-  assert.equal(both.grid[1][7], '.');
-  assert.deepEqual(both.breaches, [1, 0]);
+  assert.equal(both.grid[1][7], '#');
+  assert.deepEqual(both.breaches, [0, 0]);
 
   const far = duel(3, 5, 12, 12);
   far.grid[5] = '....#'.padEnd(BOARD_SIZE, '.');

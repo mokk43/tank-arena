@@ -1,5 +1,6 @@
 import { choicesFor } from './choices.js';
-import { BOARD_SIZE, advance, open } from './engine.js';
+import { BOARD_SIZE, advance, laneDistance, open } from './engine.js';
+import { homeThreat } from './home-defense.js';
 import {
   DIRECTIONS,
   FAILURE_LIMIT,
@@ -12,16 +13,17 @@ import {
 import { scriptedAction } from './scripted-pilots.js';
 
 const advice = {
-  default: 'Advance to a lane, break cover and keep firing at the base, or intercept the enemy tank.',
-  attack: 'Prioritize destroying the enemy base. Move to a base lane, shoot through brick cover and keep firing until the base falls. Only engage the enemy tank if it blocks your attack or threatens your survival.',
+  default: 'When home is safe, advance to a lane, break cover and keep firing at the base, or intercept the enemy tank.',
+  attack: 'Prioritize destroying the enemy base. Move to a base lane, shoot through brick cover and keep firing until the base falls. Engage the enemy tank if it blocks your attack or threatens you or your base.',
   defense: 'Guard your home base throughout the match. Stay close, preserve its brick cover and intercept attackers. Prioritize safe shots at the enemy tank to take all three lives. Hold a good position when safe instead of advancing on the enemy base.',
 };
 
 const rules = (strategy) => `Defend your base. You lose the match if your base is destroyed, even by your own shot, or you lose all three lives. Destroy the enemy base or take all three enemy lives to win. Simultaneous defeat or no winner after ${TURN_LIMIT} turns is a draw.
 Read the ${BOARD_SIZE}x${BOARD_SIZE} grid as (x,y) from (0,0) at top left. East increases x, south increases y. Terrain: . floor, # destructible brick, X steel, ~ water.
-Y your tank, H your base, T enemy tank, B enemy base. * marks one or more shells on floor, + on water. See the shell list for directions and owners.
-Both pilots choose independently, move one tile or stay (.), then optionally fire. If both move to one tile, neither moves but both still fire. A tank moving onto a shell still fires. Shells travel two tiles per turn, pass through water and each other, and stop at steel or the first brick, tank or base they destroy. A lost tank respawns next turn at its starting square or the nearest free square if lives remain.
-Choose ONE numbered option. Previews assume the enemy stays and does not fire. Shots beyond range 2 take multiple turns. A base lane lines up a shot at the enemy base, possibly through breakable bricks. ${advice[strategy ?? 'default']} Avoid returning to recent tiles without a reason. If blocked, try a different route.
+Y your tank, H your base, T enemy tank, B enemy base. * marks a shell on floor, + on water. See the shell list for directions and owners.
+Both pilots choose independently, move one tile or stay (.), then optionally fire. If both move to one tile, neither moves but both still fire. A tank moving onto a shell still fires. Shells travel two tiles per turn, pass through water, and stop at steel or the first brick, tank or base they destroy. Shells that reach the same tile at the same time or meet head-on between tiles cancel each other before dealing damage. A lost tank respawns next turn at its starting square or the nearest free square if lives remain.
+Choose ONE numbered option. Previews assume the enemy stays and does not fire, except shot warnings which test the indicated attack. Shots beyond range 2 take multiple turns. A base lane lines up a shot at the enemy base, possibly through breakable bricks. ${advice[strategy ?? 'default']} Avoid returning to recent tiles without a reason. If blocked, try a different route.
+When home is threatened, stop the shot or return to defend, even across recent tiles. Steps to defend count open moves from the proposed tile to block the lane or get a close shot at the attacker. Destroying the tank does not cancel its shot. Consider racing for the enemy base if you can win sooner or cannot save home.
 Invalid choices, request errors and ${TIMEOUT_SECONDS}-second timeouts skip your action. ${FAILURE_LIMIT} consecutive failures end the match before that turn resolves. You forfeit if all of them were invalid choices. A request error or timeout among them makes it no contest. Both pilots forfeiting together is a draw.
 Return only a JSON object with one field "choice" containing the integer number of your selected option for THIS turn.`;
 
@@ -33,7 +35,7 @@ function battlefield({ grid, tanks, bases, shells }, side) {
   return rows.map((row, y) => `${String(y).padStart(3)}   ${row.join('  ')}`);
 }
 
-function observation(state, side, previousDecision, options) {
+function observation(state, side, previousDecision, options, threat) {
   const { turn, tanks, bases, shells, events } = state;
   const moves = tanks.map((tank) => [...DIRECTIONS.filter((dir) => open(state, advance(tank, dir))), '.']);
   const status = (i) => {
@@ -47,11 +49,18 @@ function observation(state, side, previousDecision, options) {
     history.push(`Your last action: ${error ? 'skipped (' + error + ')' : JSON.stringify(action)}`);
   }
   if (events.length) history.push(`Last turn: ${events.join(', ')}`);
+  let home = threat?.warning;
+  if (!home) {
+    const steps = laneDistance(state, tanks[1 - side], bases[side]);
+    if (Number.isFinite(steps))
+      home = `Enemy needs ${steps} move${steps === 1 ? '' : 's'} to reach a firing lane at your base (ignores tanks, allows brick cover).`;
+  }
   return [
     `Turn ${turn + 1}/${TURN_LIMIT}`,
     `You: ${status(side)}`,
     `Enemy: ${status(1 - side)}`,
     `Shells: ${shots.join(', ') || 'none'}`,
+    ...(home ? [home] : []),
     ...history,
     ' y\\x' + state.grid.map((_, x) => String(x).padStart(3)).join(''),
     ...battlefield(state, side),
@@ -115,7 +124,8 @@ export async function decide(config, state, side, signal, previousDecision, trai
       ms: elapsed(),
       tokens: null,
     };
-  const choices = choicesFor(state, side, trail, config.strategy);
+  const threat = homeThreat(state, side);
+  const choices = choicesFor(state, side, trail, config.strategy, threat);
   const options = choices.map((c) => c.description);
   const skip = { move: '.', aim: state.tanks[side].dir, fire: false };
   const finish = (error, tokens = null, choice = null) => ({
@@ -143,7 +153,7 @@ export async function decide(config, state, side, signal, previousDecision, trai
         enable_thinking: config.noThinking === true && aliyun ? false : undefined,
         messages: [
           { role: 'system', content: rules(config.strategy) },
-          { role: 'user', content: observation(state, side, previousDecision, options) },
+          { role: 'user', content: observation(state, side, previousDecision, options, threat) },
         ],
       }),
     });

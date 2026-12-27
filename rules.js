@@ -4,7 +4,7 @@ export const FAILURE_LIMIT = 3;
 export const TIMEOUT_SECONDS = 30;
 // Bump when a change makes new scores incomparable with old ones, such as a
 // change to the prompt, action menu, turn rules or scoring.
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 4;
 // The only failure attributed to the model. All others come from its endpoint.
 export const INVALID_ACTION = 'Invalid action';
 

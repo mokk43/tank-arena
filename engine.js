@@ -20,6 +20,8 @@ const stage = [
 ];
 
 export const BOARD_SIZE = stage.length;
+// Check halfway between squares so head-on shells cannot swap places.
+export const SHELL_STEP = 0.5;
 
 const starts = [
   { x: 6, y: 14, dir: 'N' },
@@ -59,9 +61,9 @@ export function directionTo(from, target) {
   return null;
 }
 
-export function advance({ x, y }, dir) {
+export function advance({ x, y }, dir, distance = 1) {
   const [dx, dy] = offsets[dir];
-  return { x: x + dx, y: y + dy };
+  return { x: x + dx * distance, y: y + dy * distance };
 }
 
 export function open(state, point) {
@@ -214,7 +216,7 @@ function outcome(state) {
   return state.turn >= TURN_LIMIT ? { winner: null, reason: 'turn limit' } : null;
 }
 
-export function step(state, actions) {
+export function step(state, actions, shellSteps) {
   if (state.result) return state;
   const next = structuredClone(state);
   next.turn++;
@@ -226,9 +228,14 @@ export function step(state, actions) {
   next.tanks.forEach(({ x, y, dir }, i) => {
     if (actions[i].fire) next.shells.push({ x, y, dir, owner: i });
   });
-  for (let n = 0; n < 2; n++) {
-    for (const shell of next.shells) Object.assign(shell, advance(shell, shell.dir));
-    resolveHits(next, destroyed);
+  for (let distance = SHELL_STEP; distance <= 2; distance += SHELL_STEP) {
+    // The viewer needs the start of each flight, including shells that hit and disappear.
+    shellSteps?.push(structuredClone(next));
+    const { shells } = next;
+    for (const shell of shells) Object.assign(shell, advance(shell, shell.dir, SHELL_STEP));
+    next.shells = shells.filter((s) => !shells.some((other) => other !== s && same(s, other)));
+    if (next.shells.length < shells.length) next.events.push('Shells collided');
+    if (Number.isInteger(distance)) resolveHits(next, destroyed);
   }
   next.result = outcome(next);
   if (!next.result && destroyed.size) {

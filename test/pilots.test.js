@@ -5,6 +5,7 @@ import { choicesFor } from '../choices.js';
 import { run, validate } from '../matches.js';
 import { decide } from '../pilots.js';
 import { SCRIPTED_PILOTS, TURN_LIMIT } from '../rules.js';
+import { scriptedAction } from '../scripted-pilots.js';
 
 const config = { model: 'test-model', baseURL: 'https://fake.test/v1/', apiKey: 'test-token' };
 const selection = JSON.stringify({ choice: 2 });
@@ -20,7 +21,7 @@ test('sends full observation from the assigned side and returns action with usag
   state.shells.push(
     { x: 5, y: 4, dir: 'W', owner: 0 },
     { x: 1, y: 3, dir: 'N', owner: 0 },
-    { x: 1, y: 3, dir: 'S', owner: 1 },
+    { x: 2, y: 3, dir: 'S', owner: 1 },
   );
   const snapshot = structuredClone(state);
   const mock = t.mock.method(globalThis, 'fetch', async () => completion(selection));
@@ -43,13 +44,14 @@ test('sends full observation from the assigned side and returns action with usag
   assert.match(rules, /Invalid choices.*skip your action.*3 consecutive failures.*before that turn resolves/);
   assert.match(rules, /request error or timeout among them makes it no contest/);
   assert.match(rules, /Both pilots forfeiting together is a draw/);
-  assert.match(rules, /pass through water and each other/);
+  assert.match(rules, /pass through water/);
+  assert.match(rules, /same tile at the same time or meet head-on between tiles cancel each other/);
   assert.match(rules, /starting square or the nearest free square/);
   const prompt = messages[1].content;
   assert.match(prompt, /You: tank \(9,1\) facing S, 3 lives, base \(7,0\)/);
   assert.match(prompt, /Enemy: tank \(6,14\) facing N, 3 lives, base \(8,15\)/);
   assert.ok(prompt.includes('terrain permits moves [E,S,.]'));
-  assert.ok(prompt.includes('Shells: (5,4) W enemy, (1,3) N enemy, (1,3) S yours'));
+  assert.ok(prompt.includes('Shells: (5,4) W enemy, (1,3) N enemy, (2,3) S yours'));
   assert.doesNotMatch(prompt, /Your last action/);
   assert.match(prompt, /Options for this turn:/);
   result.options.forEach((option, i) => assert.ok(prompt.includes(i + 1 + '. ' + option)));
@@ -68,6 +70,7 @@ test('sends full observation from the assigned side and returns action with usag
   expected[0][7] = 'H';
   expected[1][9] = 'Y';
   expected[3][1] = '+';
+  expected[3][2] = '+';
   expected[4][5] = '*';
   expected[14][6] = 'T';
   expected[15][8] = 'B';
@@ -251,6 +254,72 @@ test('defense gives either model home distances, a chance to hold and a shot at 
     assert.ok(result.options.some((o) => /^Hold .*home base at range 3.*no shot/.test(o)));
     assert.ok(result.options.some((o) => /^Hold .*enemy tank.*enemy loses a life/.test(o)));
     assert.deepEqual(result.action, choicesFor(state, side, [], 'defense')[1].action);
+  }
+});
+
+test('the menu marks the saving shot without forcing the model to take it', async (t) => {
+  const state = initialState();
+  state.grid.fill('.'.repeat(state.grid.length));
+  Object.assign(state.tanks[0], { x: 7, y: 14 });
+  Object.assign(state.tanks[1], { x: 8, y: 13 });
+  const shot = { move: '.', aim: 'S', fire: true };
+  const trail = [{ x: 8, y: 14 }];
+  let choice;
+  const mock = t.mock.method(globalThis, 'fetch', async () => completion(JSON.stringify({ choice })));
+  for (const strategy of [undefined, 'attack', 'defense']) {
+    const menu = choicesFor(state, 0, trail, strategy);
+    const choose = () => decide({ ...config, strategy }, state, 0, undefined, undefined, trail);
+    choice = menu.findIndex(({ action: a }) => a.move === 'E' && a.fire && a.aim === 'N') + 1;
+    const save = await choose();
+    const { messages } = JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+    assert.match(messages[1].content, /Home base threatened.*\(8,13\).*fire S.*this turn/);
+    assert.match(messages[0].content, /return.*defend.*recent tiles/i);
+    assert.match(save.options[choice - 1], /recent tile.*stops the shot/);
+    assert.deepEqual(step(state, [save.action, shot]).events, ['Shells collided']);
+
+    choice = menu.findIndex(({ action: a }) => a.move === 'W') + 1;
+    const leave = await choose();
+    assert.equal(leave.action.move, 'W');
+    assert.match(leave.options[choice - 1], /home falls if enemy fires/);
+    assert.equal(step(state, [leave.action, shot]).result.winner, 1);
+  }
+});
+
+test('Iron Crossing warns both sides before cover breaks and retains counterfire in Attack', async (t) => {
+  let prompt;
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    prompt = JSON.parse(body).messages[1].content;
+    const pick = prompt.match(/^(\d+)\. .*vs hold \+ fire: stops the shot/m);
+    return completion(JSON.stringify({ choice: pick ? Number(pick[1]) : 1 }));
+  });
+  for (const side of [0, 1]) {
+    let state = initialState();
+    const forward = side ? 'S' : 'N';
+    const across = side ? 'W' : 'E';
+    const advance = (action) => {
+      const enemy = scriptedAction('attack', state, 1 - side, 'attack');
+      return step(state, side ? [enemy, action] : [action, enemy]);
+    };
+    const observe = async () => {
+      const before = structuredClone(state);
+      const decision = await decide({ ...config, strategy: 'attack' }, state, side);
+      assert.deepEqual(state, before);
+      return { prompt, ...decision };
+    };
+    for (let turn = 0; turn < 14; turn++) state = advance(skip);
+    assert.match((await observe()).prompt, /Enemy needs 2 moves to reach a firing lane at your base/);
+    state = advance(skip);
+    const approach = await observe();
+    assert.match(approach.prompt, /Home base threatened.*move .*2 bricks/);
+    assert.ok(approach.options.some((o) => o.startsWith('Move ' + forward) && o.includes('2 steps to defend')));
+    state = advance({ ...skip, move: forward });
+    assert.match((await observe()).prompt, /1 brick left/);
+    state = advance({ ...skip, move: across });
+    const exposed = await observe();
+    assert.match(exposed.prompt, /unblocked hit in 2 turns.*Moving .*can hit this turn/);
+    assert.match(exposed.options[exposed.choice - 1], /vs hold \+ fire: stops the shot/);
+    assert.deepEqual(exposed.action, { move: across, aim: forward, fire: true });
+    assert.deepEqual(advance(exposed.action).events, ['Shells collided']);
   }
 });
 

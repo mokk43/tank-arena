@@ -1,4 +1,5 @@
 import { advance, directionTo, laneDistance, open, same, step } from './engine.js';
+import { defensePreview, homeThreat } from './home-defense.js';
 import { DIRECTIONS } from './rules.js';
 
 const square = ({ x, y }) => `(${x},${y})`;
@@ -42,6 +43,9 @@ function shortlist(candidates, turn, defending) {
   const selected = new Set(firstByMove.values());
   const reposition = ranked.find((c) => !c.action.fire);
   if (reposition) selected.add(reposition);
+  // Keep a way to intercept even when Attack ranks other shots higher.
+  const intercept = ranked.find((c) => c.counter) ?? ranked.find((c) => c.engage);
+  if (intercept) selected.add(intercept);
   for (const c of ranked) {
     if (selected.size >= 8) break;
     selected.add(c);
@@ -53,7 +57,7 @@ function shortlist(candidates, turn, defending) {
   return [...menu.slice(offset), ...menu.slice(0, offset)];
 }
 
-export function choicesFor(state, side, trail = [], strategy) {
+export function choicesFor(state, side, trail = [], strategy, threat = homeThreat(state, side)) {
   const defending = strategy === 'defense';
   const me = state.tanks[side],
     enemy = state.tanks[1 - side];
@@ -75,9 +79,17 @@ export function choicesFor(state, side, trail = [], strategy) {
     const description = [(move === '.' ? 'Hold' : 'Move ' + move) + ' ' + square(dest)];
     if (contested) description.push('contested: both stay if rival moves here');
     if (returning) description.push('recent tile');
+    const back = threat?.stepsToDefend(dest);
+    if (back !== undefined)
+      description.push(back ? `${back} step${back === 1 ? '' : 's'} to defend` : 'in position to defend');
 
     for (const aim of [...dirs, null]) {
-      const hit = aim && shot(state, side, dest, aim);
+      let hit = aim && shot(state, side, dest, aim);
+      // Counterfire can meet a shell even if there is no stationary target behind it.
+      const counter =
+        aim && back === 0 && directionTo(dest, home) === threat.aim && directionTo(dest, threat.from) === aim;
+      if (counter && !hit)
+        hit = { point: threat.from, type: threat.incoming ? 'incoming shell' : 'firing position' };
       if (aim && !hit) continue;
       if (aim && contested && directionTo(me, home) === aim) continue;
       const action = { move, aim: aim ?? (move === '.' ? me.dir : move), fire: !!aim };
@@ -95,7 +107,7 @@ export function choicesFor(state, side, trail = [], strategy) {
         text.push(`fire ${aim} toward ${hit.type} ${square(hit.point)} (range ${range})`);
       } else text.push('no shot');
       if (lostLife) text.push('lose a life');
-      if (preview.tanks[1 - side].lives < enemy.lives) text.push('enemy loses a life if it stays');
+      if (preview.tanks[1 - side].lives < enemy.lives) text.push('enemy loses a life if idle');
       if (!preview.bases[1 - side].alive) text.push('enemy base falls');
       if (!preview.bases[side].alive) text.push('home base falls');
       if (hit?.type === 'brick' && preview.grid[hit.point.y][hit.point.x] === '.') text.push('brick breaks');
@@ -109,6 +121,10 @@ export function choicesFor(state, side, trail = [], strategy) {
         } else if (!hit) priority = 2;
       } else if (hit?.type === 'enemy tank') priority = 1;
       else if (hit && directionTo(dest, base) === aim) priority = 2;
+      if (threat && !threat.bricks) {
+        const forecast = defensePreview(state, side, action, preview, threat);
+        if (forecast) text.push(forecast);
+      }
       const wins = preview.result?.winner === side;
 
       candidates.push({
@@ -118,6 +134,8 @@ export function choicesFor(state, side, trail = [], strategy) {
         lostLife,
         survives: preview.bases[side].alive && preview.tanks[side].lives > 0,
         priority: wins ? -1 : priority,
+        counter,
+        engage: back === 0 && hit?.type === 'enemy tank',
         steps,
         returning,
         contested,
